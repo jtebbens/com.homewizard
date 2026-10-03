@@ -1825,19 +1825,19 @@
             "values": [
               {
                 "id": "charging",
-                "name": {
+                "title": {
                   "en": "Charging"
                 }
               },
               {
                 "id": "discharging",
-                "name": {
+                "title": {
                   "en": "Discharging"
                 }
               },
               {
                 "id": "idle",
-                "name": {
+                "title": {
                   "en": "Idle"
                 }
               }

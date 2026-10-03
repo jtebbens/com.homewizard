@@ -9,9 +9,9 @@
         "type": "dropdown",
         "title": { "en": "Charging state" },
         "values": [
-            { "id": "charging", "name": { "en": "Charging" } },
-            { "id": "discharging", "name": { "en": "Discharging" } },
-            { "id": "idle", "name": { "en": "Idle" } }
+            { "id": "charging", "title": { "en": "Charging" } },
+            { "id": "discharging", "title": { "en": "Discharging" } },
+            { "id": "idle", "title": { "en": "Idle" } }
         ]
         }
     ],
