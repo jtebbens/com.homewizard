@@ -5,11 +5,25 @@ const homewizard = require('../../includes/legacy/homewizard.js');
 
 const debug = false;
 
+// leak_changed: fire when a leak starts (also on first reading while leaking).
+function leakStarted(prevAlarm, status) {
+  return status === true && prevAlarm !== true;
+}
+
 class HomeWizardKakusensors extends Homey.Device {
 
   async onInit() {
 
     this.homey.app.bumpDeviceCount?.('kakusensors');
+
+    this.homey.flow
+      .getTriggerCard('leak_changed')
+      .registerRunListener(async (args, state) => {
+        const sensor = args.Kakusensor;
+        return !!sensor
+          && sensor.getSetting('homewizard_id') === state.homewizardId
+          && sensor.getSetting('kakusensors_id') === state.sensorId;
+      });
 
     if (debug) this.log(`Init Kakusensor ${this.getName()}`);
 
@@ -89,8 +103,15 @@ class HomeWizardKakusensors extends Homey.Device {
             }
           }
         }
-        if (this.getCapabilityValue('alarm_water') !== status) {
+        const prevLeak = this.getCapabilityValue('alarm_water');
+        if (prevLeak !== status) {
           await this.setCapabilityValue('alarm_water', status);
+        }
+        if (leakStarted(prevLeak, status)) {
+          this.homey.flow
+            .getTriggerCard('leak_changed')
+            .trigger({}, { homewizardId: hwId, sensorId })
+            .catch(this.error);
         }
       }
 
@@ -165,3 +186,4 @@ class HomeWizardKakusensors extends Homey.Device {
 }
 
 module.exports = HomeWizardKakusensors;
+module.exports.leakStarted = leakStarted;

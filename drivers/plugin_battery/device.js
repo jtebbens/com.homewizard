@@ -97,6 +97,34 @@ function computeChargeStuckAnchor(prevAnchor, powerW, soc, now) {
 
 
 // ---------------------------------------------------------
+// Grid frequency watch: fire once when leaving 49.8-50.2 Hz, re-arm only
+// after returning inside 49.85-50.15 Hz. Missing/zero readings (battery
+// idle or offline) leave the state untouched and never fire.
+// ---------------------------------------------------------
+function checkFrequencyOutOfRange(wasOut, hz) {
+  if (!Number.isFinite(hz) || hz <= 0) return { out: wasOut, fire: false };
+  if (wasOut) return { out: hz < 49.85 || hz > 50.15, fire: false };
+  const out = hz < 49.8 || hz > 50.2;
+  return { out, fire: out };
+}
+
+// ---------------------------------------------------------
+// battery_low_runtime: fire when time-to-empty CROSSES the flow's threshold
+// (previous null = discharge just started). tte <= 0 means not discharging.
+// ---------------------------------------------------------
+function shouldFireLowRuntime(thresholdMin, previousMin, currentMin) {
+  if (typeof thresholdMin !== 'number' || !Number.isFinite(thresholdMin)) return false;
+  if (!Number.isFinite(currentMin) || currentMin <= 0) return false;
+  if (currentMin > thresholdMin) return false;
+  return previousMin == null || previousMin > thresholdMin;
+}
+
+// battery_full: fire once when SoC reaches 100% (needs a previous reading).
+function checkBatteryFull(prevSoc, soc) {
+  return typeof prevSoc === 'number' && Number.isFinite(soc) && soc >= 100 && prevSoc < 100;
+}
+
+// ---------------------------------------------------------
 // getWifiQuality (unchanged)
 // ---------------------------------------------------------
 function getWifiQuality(strength) {
@@ -187,6 +215,11 @@ module.exports = class HomeWizardPluginBattery extends Homey.Device {
     this.lastMeasurementAt = Date.now(); // treat startup as first measurement
     this._prevTimeToFull = this.getCapabilityValue('time_to_full') ?? 0;
     this._prevTimeToEmpty = this.getCapabilityValue('time_to_empty') ?? 0;
+    this._lastComputedTte = null;
+    this._fullPrevSoc = null;
+    this.homey.flow
+      .getDeviceTriggerCard('battery_low_runtime')
+      .registerRunListener(async (args, state) => shouldFireLowRuntime(args.minutes, state.previous, state.minutes));
     this._lastDiscoveryIP = null;
 
     this.token = await this.getStoreValue('token');
@@ -539,6 +572,16 @@ module.exports = class HomeWizardPluginBattery extends Homey.Device {
         if (cur !== val) capabilityUpdates.push(updateCapability(this, cap, val));
       }
 
+      const freq = checkFrequencyOutOfRange(!!this._freqOutOfRange, data.frequency_hz);
+      this._freqOutOfRange = freq.out;
+      if (freq.fire) {
+        this.log(`⚠️ Grid frequency out of range: ${data.frequency_hz} Hz`);
+        this.homey.flow
+          .getDeviceTriggerCard('net_frequency_out_of_range')
+          .trigger(this)
+          .catch(this.error);
+      }
+
       const cur = this.getCapabilityValue('measure_battery');
       if (cur !== data.state_of_charge_pct) {
         capabilityUpdates.push(updateCapability(this, 'measure_battery', data.state_of_charge_pct));
@@ -615,6 +658,7 @@ module.exports = class HomeWizardPluginBattery extends Homey.Device {
           capabilityUpdates.push(updateCapability(this, 'time_to_empty', 0));
           this._prevTimeToEmpty = 0;
         }
+        this._lastComputedTte = null;
       }
 
       // Discharging
@@ -624,6 +668,14 @@ module.exports = class HomeWizardPluginBattery extends Homey.Device {
         if (Math.abs(this._prevTimeToEmpty - tte) >= 5) {
           capabilityUpdates.push(updateCapability(this, 'time_to_empty', tte));
           this._prevTimeToEmpty = tte;
+        }
+
+        if (tte !== this._lastComputedTte) {
+          this.homey.flow
+            .getDeviceTriggerCard('battery_low_runtime')
+            .trigger(this, {}, { minutes: tte, previous: this._lastComputedTte })
+            .catch(this.error);
+          this._lastComputedTte = tte;
         }
 
         if (this._prevTimeToFull !== 0) {
@@ -642,6 +694,7 @@ module.exports = class HomeWizardPluginBattery extends Homey.Device {
           capabilityUpdates.push(updateCapability(this, 'time_to_empty', 0));
           this._prevTimeToEmpty = 0;
         }
+        this._lastComputedTte = null;
       }
     }
 
@@ -717,6 +770,15 @@ module.exports = class HomeWizardPluginBattery extends Homey.Device {
     // ---------------------------------------------------------
     // 9. Store latest values for group updater
     // ---------------------------------------------------------
+    if (checkBatteryFull(this._fullPrevSoc, data.state_of_charge_pct)) {
+      this.log('🔋 Battery fully charged');
+      this.homey.flow
+        .getDeviceTriggerCard('battery_full')
+        .trigger(this)
+        .catch(this.error);
+    }
+    if (Number.isFinite(data.state_of_charge_pct)) this._fullPrevSoc = data.state_of_charge_pct;
+
     this._lastPower = data.power_w;
     this._lastSoC = data.state_of_charge_pct;
     this._lastCycles = data.cycles;
@@ -1234,3 +1296,6 @@ async _ensureTargetPowerModeDevice() {
 // Exported for unit tests (pure helper, no Homey deps).
 module.exports.checkSoCDrift = checkSoCDrift;
 module.exports.computeChargeStuckAnchor = computeChargeStuckAnchor;
+module.exports.checkFrequencyOutOfRange = checkFrequencyOutOfRange;
+module.exports.shouldFireLowRuntime = shouldFireLowRuntime;
+module.exports.checkBatteryFull = checkBatteryFull;

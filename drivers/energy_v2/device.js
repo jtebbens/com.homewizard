@@ -382,6 +382,11 @@ function detailedBatteryMode(data) {
 // power_w tracks target_w exactly (real discharge happening) — SoC-only detection
 // false-triggered on that plateau. deliveringPower catches this without weakening
 // detection of a true stall (June 2026: power_w stuck at 0 despite target=892W).
+// battery_group_state_changed: fire only on a real change from a known previous state.
+function groupStateChanged(prev, next) {
+  return typeof prev === 'string' && prev !== '' && prev !== next;
+}
+
 function evaluateStallProgress({ commandedCharge, avgSoC, baselineSoc, powerW, normalizedMode }) {
   const socDelta = avgSoC - baselineSoc;
   const socProgressed = commandedCharge ? socDelta >= 1 : socDelta <= -1;
@@ -1457,12 +1462,21 @@ async _updateBatteryGroup() {
     totalPower < -20 ? 'discharging' :
     'idle';
 
+  const prevGroupState = this.getCapabilityValue('battery_group_state');
+
   // 6. Update capabilities
   await Promise.allSettled([
     updateCapability(this, 'battery_group_total_capacity_kwh', totalCapacity),
     updateCapability(this, 'battery_group_average_soc', averageSoC),
     updateCapability(this, 'battery_group_state', chargeState),
   ]);
+
+  if (groupStateChanged(prevGroupState, chargeState)) {
+    this.homey.flow
+      .getDeviceTriggerCard('battery_group_state_changed')
+      .trigger(this)
+      .catch(this.error);
+  }
 
   // 7. Vendor-native charge mode update
   const lastVendorState = this._cacheGet('last_battery_state');
@@ -3024,4 +3038,5 @@ async _setCapabilityValue(capability, value) {
 };
 
 module.exports.evaluateStallProgress = evaluateStallProgress;
+module.exports.groupStateChanged = groupStateChanged;
 module.exports.applyMeasurementCapabilities = applyMeasurementCapabilities;

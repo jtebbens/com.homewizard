@@ -8,22 +8,11 @@
     {
       "name": "Kakusensor",
       "type": "device",
-      "filter": "driver_id=kakusensor",
+      "filter": "driver_id=kakusensors",
       "placeholder": {
         "en": "Which Sensor",
         "nl": "Welke Sensor"
       }
-    }
-  ],
-  "tokens": [
-    {
-      "name": "leak_changed",
-      "type": "number",
-      "title": {
-        "en": "mm",
-        "nl": "mm"
-      },
-      "example": 15
     }
   ]
 }
