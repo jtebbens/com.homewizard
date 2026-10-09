@@ -2561,14 +2561,22 @@ const inv31 = (SLOT_H) => ([settings, base, priceValues, maxChargePrice]) => {
     // The engine's window is `Math.ceil(8 / slotH)` slots (optimization-engine.js:1005), so
     // the mirror must scale with it — a fixed 8 would compare against the wrong window below
     // hourly resolution and make this equivalence test pass or fail for the wrong reason.
+    // Plus repayability (invariant 72): a forced charge needs a later price that pays back
+    // price + cycle after RTE, or the terminal ceiling (horizonMax × 0.8 × RTE × terminalFactor).
     const lookAhead = Math.ceil(8 / SLOT_H);
+    const rte = settings.battery_efficiency, cc = settings.cycle_cost_per_kwh;
+    const tf = eng._schedule.terminalFactor;
+    const horizonMax = Math.max(0, ...priceValues);
     const firing = priceValues.map((p, t) => {
       if (!(p <= maxChargePrice)) return false;
       let minFuture = p;
       for (let j = t + 1; j < Math.min(t + 1 + lookAhead, priceValues.length); j++) {
         if (priceValues[j] > 0) minFuture = Math.min(minFuture, priceValues[j]);
       }
-      return p <= minFuture + 0.001;
+      const suffixMax = Math.max(0, ...priceValues.slice(t + 1));
+      const repayable = !(p > 0 && p + 0.5 * cc
+        > Math.max(suffixMax * rte - 0.5 * cc, horizonMax * 0.8 * rte * tf) + 0.002);
+      return p <= minFuture + 0.001 && repayable;
     });
 
     for (let t = 0; t < slots.length; t++) {
@@ -2583,6 +2591,45 @@ const inv31 = (SLOT_H) => ([settings, base, priceValues, maxChargePrice]) => {
 
 testInvariant('31:topup-forward-sim-consistency', inv31Arb, inv31(1));
 testInvariant('31:topup-forward-sim-consistency@15min', inv31Arb, inv31(0.25), RUNS_15MIN);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// INVARIANT 72 — a forced top-up is always repayable
+//
+// The DP cannot decline a top-up (preserve/standby at a firing sub-40% slot is valued as a grid
+// charge), so the firing predicate itself must reject charges no later price can pay back after
+// RTE + a full cycle. Live 2026-10-07: €0.257 forced, then discharged at €0.262 — break-even was
+// €0.453. Economic dominance, judged from the schedule's own prices and terminalFactor.
+// Probed where a cheap slot is followed only by prices too low to repay it.
+// ─────────────────────────────────────────────────────────────────────────────
+
+log('## Invariant 72 — topup-never-unrepayable\n');
+
+let inv72Probed = 0;
+
+const inv72 = ([settings, base, priceValues, maxChargePrice]) => {
+  const prices = makePriceSlots(priceValues);
+  const eng = runCompute(settings, {
+    ...base, currentSoc: Math.min(base.currentSoc, 39), prices, maxChargePrice, minDischargePrice: 0,
+  });
+  const slots = eng._schedule?.slots ?? [];
+  const rte = settings.battery_efficiency, cc = settings.cycle_cost_per_kwh;
+  const tf = eng._schedule?.terminalFactor ?? 0;
+  const horizonMax = Math.max(0, ...priceValues);
+  for (let t = 0; t < slots.length; t++) {
+    const p = priceValues[t];
+    const suffixMax = Math.max(0, ...priceValues.slice(t + 1));
+    const unrepayable = p > 0 && p + 0.5 * cc
+      > Math.max(suffixMax * rte - 0.5 * cc, horizonMax * 0.8 * rte * tf) + 0.002;
+    if (unrepayable && p <= maxChargePrice) inv72Probed++;
+    if (slots[t].topupForced && unrepayable) return false;
+  }
+  return true;
+};
+testInvariant('72:topup-never-unrepayable', inv31Arb, inv72);
+if (inv72Probed === 0) {
+  totalFailed++;
+  failedInvariants.push({ name: '72:vacuous-region-never-reached' });
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 // INVARIANT 32 — topupForced flag is trajectory-consistent (general world)

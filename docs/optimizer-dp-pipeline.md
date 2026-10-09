@@ -13,7 +13,7 @@ The full run is **8 stages**, executed strictly in this order:
 | # | Stage | Location | What it produces / mutates |
 |---|-------|----------|----------------------------|
 | 1 | **Pre-compute deltas + reserve floor** | `_runBackwardDP` 636–724 | `chargeSocDeltaG`, `perSlotDischargeSocDeltaG[]`, `pvStrongCoverage`, `reserveFloorG[]`, `lastStrongPv` |
-| 2 | **Terminal value + topup precompute** | 726–796 | `dp[]` seeded with residual value (`terminalFactor`), `pvKwhFromT[]`, `topupFiringSlots[]` |
+| 2 | **Terminal value + topup precompute** | 726–796 | `dp[]` seeded with residual value (`terminalFactor`), `pvKwhFromT[]`, `topupFiringSlots[]` (cheapest-in-8h ∧ ≤ maxChargePrice ∧ repayable per `chargeUnrepayable`, the predicate shared with the charge repay gate) |
 | 3 | **Backward induction** | 804–974 | `policy[t][socG]` (best action per state); per-SoC flatten at 827–837 |
 | 4 | **eveningNeedKwh** | 976–990 | forward-pass safety-net input |
 | 5 | **Forward pass** | `compute` 224–370 | builds `slots[]` (action + socProjected) by tracing `policy[]`; applies runtime-mirror overrides (`pvStoreWins`, `pvTrickle`) |

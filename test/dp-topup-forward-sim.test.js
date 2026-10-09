@@ -97,5 +97,17 @@ test('only the cheapest-ahead slot fires, not every slot under maxChargePrice', 
   assert.ok(!slots[0].topupForced, 'slot 0 must not topup (cheaper slot ahead)');
 });
 
+test('unrepayable top-up does not fire (live 2026-10-07: charge €0.257, discharge €0.262-0.265)', () => {
+  // Distilled from the 2026-10-07 05:30Z dump: a near-empty battery on a flat night. Slot 1 is
+  // the cheapest of the next 8h and under maxChargePrice, so it used to force a grid charge that
+  // the plan then discharged at €0.26 — repaying it needs ≥ (0.257 + 0.075) / 0.733 = €0.453.
+  const live = buildScenario([0.278, 0.257, 0.265, 0.263, 0.262, 0.261, 0.265, 0.266, 0.260, 0.261, 0.267, 0.269]);
+  const eng = new OptimizationEngine({ battery_efficiency: 0.733, min_soc: 0, max_soc: 100, cycle_cost_per_kwh: 0.075, export_price_ratio: 1.0 });
+  eng.compute(live, 0, 2.69, 800, 800, null, null, live.map(() => 300),
+    0, 1.0, 0, 0, 1.0, 1.0, false, 0.269);
+  const forced = eng._schedule.slots.map((s, t) => (s.topupForced ? t : -1)).filter(t => t >= 0);
+  assert.deepStrictEqual(forced, [], `no unrepayable top-up expected, got slots ${forced.join(',')}`);
+});
+
 console.log(`\n${passed} passed, ${failed} failed\n`);
 if (failed > 0) process.exit(1);
