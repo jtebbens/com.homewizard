@@ -68,6 +68,11 @@ always traces back here first. It is now surfaced live in `policy_last_run_debug
    runtime never delivers. **After ANY change to the reorder block, hand-trace the rollback guard
    with a trickle slot inside the window.** Two sessions were lost to this; see CLAUDE.md
    "Reorder-block fixes" note. Guarded by property invariant 33 (standby never gains SoC).
+   The re-sim starts at the SoC the battery really has entering the window, never at the budget
+   `windowStartSocG` (= `peakWindowSocG` under the arb gate, which already holds the in-window
+   top-ups): starting there and re-adding the top-ups counted them twice (live 2026-10-09: 0% real,
+   20.8% planned). An assigned discharge the real trajectory cannot serve reverts the window too.
+   Guarded by `test/dp-reorder-start-soc-topup.test.js`.
 
 2. **Reserve floor ↔ priciest-first hold.** The reorder deliberately holds the *cheapest* eligible
    slot when the window is floor-constrained. The island-elimination pass (stage 7) would re-discharge
