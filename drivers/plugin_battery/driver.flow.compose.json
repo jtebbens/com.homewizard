@@ -1,32 +1,55 @@
 {
   "triggers": [
     {
-    "id": "battery_state_changed",
-    "title": { "en": "Battery state changed" },
-    "args": [
+      "id": "battery_state_changed",
+      "title": {
+        "en": "Battery state changed"
+      },
+      "args": [
         {
-        "name": "state",
-        "type": "dropdown",
-        "title": { "en": "Charging state" },
-        "values": [
-            { "id": "charging", "title": { "en": "Charging" } },
-            { "id": "discharging", "title": { "en": "Discharging" } },
-            { "id": "idle", "title": { "en": "Idle" } }
-        ]
+          "name": "state",
+          "type": "dropdown",
+          "title": {
+            "en": "Charging state"
+          },
+          "values": [
+            {
+              "id": "charging",
+              "title": {
+                "en": "Charging"
+              }
+            },
+            {
+              "id": "discharging",
+              "title": {
+                "en": "Discharging"
+              }
+            },
+            {
+              "id": "idle",
+              "title": {
+                "en": "Idle"
+              }
+            }
+          ]
         }
-    ],
-    "titleFormatted": {
-    "en": "Battery state changed to [[state]]"
-    }
+      ],
+      "titleFormatted": {
+        "en": "Battery state changed to [[state]]"
+      }
     },
     {
       "id": "battery_low_runtime",
-      "title": { "en": "Battery time to empty is low" },
+      "title": {
+        "en": "Battery time to empty is low"
+      },
       "args": [
         {
           "name": "minutes",
           "type": "number",
-          "title": { "en": "Minutes remaining" }
+          "title": {
+            "en": "Minutes remaining"
+          }
         }
       ],
       "titleFormatted": {
@@ -35,7 +58,30 @@
     },
     {
       "id": "battery_full",
-      "title": { "en": "Battery is fully charged" }
+      "title": {
+        "en": "Battery is fully charged"
+      }
+    },
+    {
+      "id": "battery_full_soon",
+      "title": {
+        "en": "Battery will be full soon",
+        "nl": "Batterij is binnenkort vol"
+      },
+      "args": [
+        {
+          "name": "minutes",
+          "type": "number",
+          "title": {
+            "en": "Minutes until full",
+            "nl": "Minuten tot vol"
+          }
+        }
+      ],
+      "titleFormatted": {
+        "en": "Battery will be full in [[minutes]] minutes",
+        "nl": "Batterij is over [[minutes]] minuten vol"
+      }
     },
     {
       "id": "battery_soc_drift_detected",
@@ -47,7 +93,6 @@
         "en": "Battery SoC drift detected",
         "nl": "Batterij SoC-afwijking gedetecteerd"
       }
-
     },
     {
       "id": "battery_unresponsive",

@@ -1874,6 +1874,32 @@
         ]
       },
       {
+        "id": "battery_full_soon",
+        "title": {
+          "en": "Battery will be full soon",
+          "nl": "Batterij is binnenkort vol"
+        },
+        "args": [
+          {
+            "type": "device",
+            "name": "device",
+            "filter": "driver_id=plugin_battery"
+          },
+          {
+            "name": "minutes",
+            "type": "number",
+            "title": {
+              "en": "Minutes until full",
+              "nl": "Minuten tot vol"
+            }
+          }
+        ],
+        "titleFormatted": {
+          "en": "Battery will be full in [[minutes]] minutes",
+          "nl": "Batterij is over [[minutes]] minuten vol"
+        }
+      },
+      {
         "id": "battery_soc_drift_detected",
         "title": {
           "en": "Battery SoC Drift Detected"

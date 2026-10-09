@@ -216,7 +216,11 @@ module.exports = class HomeWizardPluginBattery extends Homey.Device {
     this._prevTimeToFull = this.getCapabilityValue('time_to_full') ?? 0;
     this._prevTimeToEmpty = this.getCapabilityValue('time_to_empty') ?? 0;
     this._lastComputedTte = null;
+    this._lastComputedTtf = null;
     this._fullPrevSoc = null;
+    this.homey.flow
+      .getDeviceTriggerCard('battery_full_soon')
+      .registerRunListener(async (args, state) => shouldFireLowRuntime(args.minutes, state.previous, state.minutes));
     this.homey.flow
       .getDeviceTriggerCard('battery_low_runtime')
       .registerRunListener(async (args, state) => shouldFireLowRuntime(args.minutes, state.previous, state.minutes));
@@ -654,6 +658,14 @@ module.exports = class HomeWizardPluginBattery extends Homey.Device {
           this._prevTimeToFull = ttf;
         }
 
+        if (ttf !== this._lastComputedTtf) {
+          this.homey.flow
+            .getDeviceTriggerCard('battery_full_soon')
+            .trigger(this, {}, { minutes: ttf, previous: this._lastComputedTtf })
+            .catch(this.error);
+          this._lastComputedTtf = ttf;
+        }
+
         if (this._prevTimeToEmpty !== 0) {
           capabilityUpdates.push(updateCapability(this, 'time_to_empty', 0));
           this._prevTimeToEmpty = 0;
@@ -682,6 +694,7 @@ module.exports = class HomeWizardPluginBattery extends Homey.Device {
           capabilityUpdates.push(updateCapability(this, 'time_to_full', 0));
           this._prevTimeToFull = 0;
         }
+        this._lastComputedTtf = null;
       }
 
       // Idle
@@ -690,6 +703,7 @@ module.exports = class HomeWizardPluginBattery extends Homey.Device {
           capabilityUpdates.push(updateCapability(this, 'time_to_full', 0));
           this._prevTimeToFull = 0;
         }
+        this._lastComputedTtf = null;
         if (this._prevTimeToEmpty !== 0) {
           capabilityUpdates.push(updateCapability(this, 'time_to_empty', 0));
           this._prevTimeToEmpty = 0;
