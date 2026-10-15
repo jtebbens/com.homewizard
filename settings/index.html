@@ -2762,14 +2762,25 @@
         }
 
         const el = document.getElementById('planning-daily-profit');
-        if (el && dailyProfit.length >= 1) {
-          const rows = [...dailyProfit].reverse().slice(0, 14).map(d => {
-            const netColor = d.net >= 0 ? '#20F29B' : '#f87171';
+        // Only v2 entries (device.js _captureDailyProfit) measure actual with the plan's rules; older
+        // entries booked every charge at spot and covered the full day, so their gap would mislead.
+        const comparable = dailyProfit.filter(d => d.v === 2);
+        if (el && !comparable.length && dailyProfit.length) {
+          el.innerHTML = `<div style="margin-top:24px;padding:12px 0;font-size:12px;color:var(--dim);">${Homey.__('settings.daily_profit_wait')}</div>`;
+        }
+        if (el && comparable.length >= 1) {
+          const fmtEur = v => (v < 0 ? '-€' : '€') + Math.abs(v).toFixed(2);
+          const rows = [...comparable].reverse().slice(0, 14).map(d => {
+            const actual  = d.actual;
+            const planned = d.planned ?? null;
+            const gap     = d.gap ?? null;
+            const col = v => v == null ? 'var(--dim)' : (v >= 0 ? '#20F29B' : '#f87171');
+            const cell = (v, bold) => `<td style="text-align:right;color:${col(v)};${bold ? 'font-weight:bold;' : ''}">${v == null ? '–' : fmtEur(v)}</td>`;
             return `<tr>
               <td>${d.date}</td>
-              <td style="color:#20F29B;">€${d.discharge.toFixed(2)}</td>
-              <td style="color:#f87171;">-€${d.charge.toFixed(2)}</td>
-              <td style="color:${netColor};font-weight:bold;">€${d.net.toFixed(2)}</td>
+              ${cell(planned)}
+              ${cell(actual, true)}
+              ${cell(gap)}
             </tr>`;
           }).join('');
           el.innerHTML = `
@@ -2778,9 +2789,9 @@
               <table style="width:100%;border-collapse:collapse;font-size:12px;font-family:monospace;">
                 <thead><tr style="color:var(--dim);border-bottom:1px solid #333;">
                   <th style="text-align:left;padding:4px 0;">${Homey.__('settings.col_date')}</th>
-                  <th style="text-align:right;">${Homey.__('settings.col_discharge')}</th>
-                  <th style="text-align:right;">${Homey.__('settings.col_charge')}</th>
-                  <th style="text-align:right;">${Homey.__('settings.col_net')}</th>
+                  <th style="text-align:right;">${Homey.__('settings.col_planned')}</th>
+                  <th style="text-align:right;">${Homey.__('settings.col_actual')}</th>
+                  <th style="text-align:right;">${Homey.__('settings.col_gap')}</th>
                 </tr></thead>
                 <tbody>${rows}</tbody>
               </table>

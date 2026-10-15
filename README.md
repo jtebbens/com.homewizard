@@ -75,6 +75,10 @@ NEW in v3.13.14: Intelligent battery management system that:
 
 ## 📝 Latest Updates (v3.15.63–v3.19.10)
 
+### Battery Policy: Daily Profit Table Shows Planned vs Actual
+
+* **Daily profit table on the settings page now shows planned vs actual.** Columns are Date, Planned, Actual and Gap. Actual is now measured with the same rules as the plan: only grid charging counts as cost (solar charging is free) and only from the moment the morning plan was captured. Before, every charge was booked at the spot price and the whole day was counted, which made the gap look about €2 worse than it was over 14 days. Days measured the old way are not shown; the table fills up from the next midnight. A day without a captured morning plan shows "–" for Planned and Gap. The table could also stay empty before: since 24 Sep the backend stores days in a different shape than the page expected.
+
 ### Battery Policy "Set Trading Style" Flow Card Fixed (v3.19.10)
 
 * **The Battery Policy action card "Set trading style" no longer fails with `Invalid enum capability … value: aggressive`.** The card offered Eco / Balanced / Aggressive, but the `policy_mode` capability only accepts Off, Dynamic Pricing, Fixed Pricing and Peak Shaving, so every choice except Balanced threw an error (since the card was introduced in February). The card is now "Set policy mode" and offers exactly those four values. Existing flows set to Eco or Aggressive must be re-saved with one of the new values (they were failing before). A regression test checks that the dropdown ids match the capability enum.

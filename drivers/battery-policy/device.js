@@ -13,6 +13,7 @@ const ChartRenderer = require('../../lib/chart-renderer');
 const { sanitizeSoc, createState } = require('../../lib/soc-glitch-guard');
 const userdataStore = require('../../lib/userdata-store');
 const hindcast = require('../../lib/model-hindcast');
+const { computeDailyProfit } = require('../../lib/daily-profit');
 
 const debug = false;
 
@@ -277,6 +278,7 @@ class BatteryPolicyDevice extends Homey.Device {
     this._cachedPsThreshold = this.getSetting('peak_shaving_threshold') ?? 0;
     this._cachedPsHours = this.getSetting('peak_hours') || '';
     this._morningPlannedProfit = null; // first DP profit of the day, captured after sunrise
+    this._morningPlannedAt = null;     // when it was captured: the plan only covers the rest of the day from there
     this._modeHistory = this.homey.settings.get(`batt_mode_hist_${this.getData().id}`) || [];
     this._isPredictiveMode = false;
     this._policyEnabledBeforePredictive = null; // saved state for auto-restore when predictive ends
@@ -1559,6 +1561,7 @@ if (debug) this.log(
         if (this._todayDate && this._todayDate !== todayNL) {
           this._captureDailyProfit(this._todayDate);
           this._morningPlannedProfit = null;
+          this._morningPlannedAt = null;
         }
         if (this._todayDate !== todayNL) {
           this._todayDate = todayNL;
@@ -4861,6 +4864,7 @@ if (debug) this.log(
         const h = parseInt(new Date().toLocaleString('en-US', { hour: 'numeric', hour12: false, timeZone: 'Europe/Amsterdam' }), 10);
         if (h >= 6 && h <= 10) {
           this._morningPlannedProfit = parseFloat(_profit.toFixed(3));
+          this._morningPlannedAt = Date.now();
           this.log(`📅 Morning planned profit captured: €${this._morningPlannedProfit.toFixed(3)}`);
         }
       }
@@ -7129,27 +7133,20 @@ if (debug) this.log(
     this._modeChartBody = ChartRenderer.buildModeChartBody(this._modeHistory);
   }
 
-  _computeDailyProfit(dateStr) {
+  _computeDailyProfit(dateStr, fromTs) {
     // Two chunks, not one: an entry timestamped 23:53 on dateStr rounds into the 00:00 bucket and
     // is therefore filed under the NEXT day's chunk. The ts filter below still decides the day.
     const next = new Date(new Date(`${dateStr}T00:00:00Z`).getTime() + 86400000).toISOString().slice(0, 10);
     const hist = [...this._readModeHistoryDay(dateStr), ...this._readModeHistoryDay(next)];
-    let revenue = 0, cost = 0, slots = 0;
-    for (const h of hist) {
-      const d = _amsDayKeyFormatter.format(new Date(h.ts));
-      if (d !== dateStr || h.price == null || h.battW == null) continue;
-      slots++;
-      const kwh = Math.abs(h.battW) * (15 / 60) / 1000;
-      if (h.battW < -10) revenue += kwh * h.price;
-      else if (h.battW > 10) cost += kwh * h.price;
-    }
-    return { revenue: +revenue.toFixed(3), cost: +cost.toFixed(3), profit: +(revenue - cost).toFixed(3), slots };
+    return computeDailyProfit(hist, dateStr, ts => _amsDayKeyFormatter.format(new Date(ts)), fromTs);
   }
 
   _captureDailyProfit(dateStr) {
     try {
-      const actual = this._computeDailyProfit(dateStr);
       const planned = this._morningPlannedProfit;
+      // Same scope as the plan: from its capture instant. No plan captured -> full day, no gap.
+      const from = planned != null ? this._morningPlannedAt : null;
+      const actual = this._computeDailyProfit(dateStr, from);
       const entry = {
         date: dateStr,
         planned: planned ?? null,
@@ -7158,6 +7155,8 @@ if (debug) this.log(
         cost: actual.cost,
         gap: planned != null ? +(actual.profit - planned).toFixed(3) : null,
         slots: actual.slots,
+        v: 2, // v2 = plan-comparable (grid charge only, from `from`); older entries are full-day, every charge booked
+        from,
       };
       const history = this.homey.settings.get('policy_daily_profit') || [];
       history.push(entry);
