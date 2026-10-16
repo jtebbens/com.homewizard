@@ -73,7 +73,12 @@ NEW in v3.13.14: Intelligent battery management system that:
 
 **Note**: Cloud-based features depend on internet connectivity and HomeWizard Energy platform availability. During maintenance or outages, you may experience errors or incorrect data.
 
-## 📝 Latest Updates (v3.15.63–v3.19.10)
+## 📝 Latest Updates (v3.15.63–v3.20.0)
+
+### Battery Policy: "Battery Day After Tomorrow" Camera + Solar Forecast for Day+2 (v3.20.0)
+
+* **New camera image "Batterij Overmorgen" (day after tomorrow)**, next to "Batterij Vandaag" and "Batterij Morgen". It shows the plan for day+2: the forecast prices, the planned battery level (SoC) and the expected solar output. The chart title says "prijzen geschat" when the plan uses forecast prices because the day-ahead prices are not published yet. The "Morgen" chart shows the same label before ~14:00.
+* **The planner now uses the solar forecast for day+2.** The weather forecast is fetched for 3 days instead of 2, and the hourly forecast now runs to the end of day+2 instead of stopping after 36 hours. Before this, the planner already planned day+2 on forecast prices but assumed 0 W of solar for that whole day (live on 13 Oct: 96 of 96 day+2 slots planned, 0 with solar). This can change tonight's and tomorrow's plan: the planner may now discharge more tomorrow evening when it expects sun on day+2. The cloud average and the sun-hours count keep their old 36-hour window so they still mean the same thing. Solcast still covers 48 hours, so day+2 uses the Open-Meteo forecast only. The planning widget still shows 48 hours.
 
 ### Battery Policy: Daily Profit Table Shows Planned vs Actual
 

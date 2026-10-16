@@ -2,6 +2,7 @@
 
 const Homey = require('homey');
 const WeatherForecaster = require('../../lib/weather-forecaster');
+const { windowForecast36h } = require('../../lib/forecast-window');
 const PolicyEngine = require('../../lib/policy-engine');
 const TariffManager = require('../../lib/tariff-manager');
 const LearningEngine = require('../../lib/learning-engine');
@@ -12,8 +13,8 @@ const { houseLoadW } = require('../../lib/curtailment');
 const ChartRenderer = require('../../lib/chart-renderer');
 const { sanitizeSoc, createState } = require('../../lib/soc-glitch-guard');
 const userdataStore = require('../../lib/userdata-store');
-const hindcast = require('../../lib/model-hindcast');
 const { mergeSocPlan } = require('../../lib/soc-plan');
+const hindcast = require('../../lib/model-hindcast');
 const { computeDailyProfit } = require('../../lib/daily-profit');
 
 const debug = false;
@@ -44,11 +45,11 @@ const MODE_HISTORY_DIR       = '/userdata';
 const PV_PREDICTIONS_FILE    = 'pv-predictions-recent';
 // The weak-PV shadow ring, same move — see _appendWeakPvShadowRow.
 const WEAKPV_SHADOW_FILE     = 'weakpv-shadow';
-const MODE_HISTORY_DAYS      = 23;
 // Planned-SoC snapshot (policy_soc_plan, 48 kB) and the near-floor chatter catch ring (38 kB):
 // same move. The settings page fetches soc-plan.json itself; nothing reads the catch ring but the app.
 const SOC_PLAN_FILE          = 'soc-plan';
 const NEARFLOOR_CATCH_FILE   = 'nearfloor-chatter-catch';
+const MODE_HISTORY_DAYS      = 23;
 const MODE_HISTORY_BUCKET_MS = 15 * 60 * 1000;
 const MODE_HISTORY_FILE_RE   = /^mode-history-(\d{4}-\d{2}-\d{2})\.json$/;
 
@@ -1754,11 +1755,14 @@ if (debug) this.log(
               this._lastChartRolloverDay = todayKey;
               this.log('[Chart] Day rollover — swapping tomorrow chart to today camera');
               this._chartToday        = this._chartTomorrow ?? null;
-              this._chartTomorrow     = null;
+              this._chartTomorrow     = this._chartDay2 ?? null;
+              this._chartDay2         = null;
               this._chartHashToday    = null;
               this._chartHashTomorrow = null;
+              this._chartHashDay2     = null;
               this.planningImageToday?.update().catch(() => {});
               this.planningImageTomorrow?.update().catch(() => {});
+              this.planningImageDay2?.update().catch(() => {});
             }
           }
         }
@@ -2674,6 +2678,7 @@ if (debug) this.log(
             // Planning-webcams invalideren zodat ze leeg tonen
             this.planningImageToday?.update().catch(() => {});
             this.planningImageTomorrow?.update().catch(() => {});
+            this.planningImageDay2?.update().catch(() => {});
             this.planningImagePv?.update().catch(() => {});
           }
           await this.setCapabilityValue('explanation_summary', `Slim laden: actief - SoC ${currentSoC}%`).catch(this.error);
@@ -3251,7 +3256,7 @@ if (debug) this.log(
     // between past-loop cutoff (now - step) and future filter (now - 15min)
     const futureSlots = schedule
       .filter(s => new Date(s.timestamp).getTime() >= now - step)
-      .slice(0, 192)
+      .slice(0, 288)
       .map(s => {
         const ts = new Date(s.timestamp).getTime();
         return {
@@ -3261,7 +3266,8 @@ if (debug) this.log(
           mode:  s.hwMode       || 'standby',
           soc:   s.socProjected != null ? Math.round(s.socProjected) : null,
           pvW:   Math.round(s.pvW ?? 0),
-          consumptionW: Math.round(s.consumptionW ?? 0)
+          consumptionW: Math.round(s.consumptionW ?? 0),
+          ...(s.priceEstimated ? { est: true } : {}),
         };
       });
 
@@ -3350,6 +3356,7 @@ if (debug) this.log(
                   ? Math.round(cur.soc + (next.soc - cur.soc) * q / steps)
                   : cur.soc,
                 pvW:   cur.pvW,
+                ...(cur.est ? { est: true } : {}),
               });
             }
           }
@@ -3372,9 +3379,12 @@ if (debug) this.log(
       }
     }
 
-    const slots = [...pastSlots, ...expandedFuture]
+    // Camera charts get today + tomorrow + day+2 (max 72h of 15-min slots); the widget and
+    // realtime payload keep their 48h window.
+    const chartSlots = [...pastSlots, ...expandedFuture]
       .sort((a, b) => a.ts - b.ts)
-      .slice(0, 192); // max 48h worth of 15-min slots
+      .slice(0, 288);
+    const slots = chartSlots.slice(0, 192); // max 48h worth of 15-min slots
     const compact = {
       currentSoc:   state.batterySOC   ?? null,
       currentMode:  state.currentMode  ?? 'standby',
@@ -3399,7 +3409,7 @@ if (debug) this.log(
     // Calling immediately would always trip the 35 MB heap guard and never update the chart.
     if (!skipChart) {
       this.homey.setTimeout(
-        () => this._updatePlanningChart(compact).catch(e => this.error('Camera image update failed:', e)),
+        () => this._updatePlanningChart({ ...compact, slots: chartSlots }).catch(e => this.error('Camera image update failed:', e)),
         8000,
       );
     }
@@ -3973,8 +3983,8 @@ if (debug) this.log(
     let _pvAccFactor = 1.0;
     let _pvBiasCloud = null;
     if (pvForecast && this.learningEngine) {
-      const hf = inputs.weather?.hourlyForecast;
-      const cloudVals    = Array.isArray(hf) ? hf.map(h => h.cloudCover).filter(v => typeof v === 'number') : [];
+      const hf = windowForecast36h(inputs.weather?.hourlyForecast, now.getTime());
+      const cloudVals   = Array.isArray(hf) ? hf.map(h => h.cloudCover).filter(v => typeof v === 'number') : [];
       const cloudLowVals = Array.isArray(hf) ? hf.map(h => h.cloudCoverLow).filter(v => typeof v === 'number') : [];
       const todayAvgCloud    = cloudVals.length > 0    ? cloudVals.reduce((a, b) => a + b, 0) / cloudVals.length       : null;
       const todayAvgCloudLow = cloudLowVals.length > 0 ? cloudLowVals.reduce((a, b) => a + b, 0) / cloudLowVals.length : null;
@@ -4636,6 +4646,17 @@ if (debug) this.log(
     }
 
     this._pvForecastSanityCheck(pvForecast, pvCapacityW, inputs.weather, prices);
+
+    // Day+2 coverage: hours of PV the DP gets for "overmorgen" vs price slots it plans there.
+    if (Array.isArray(pvForecast)) {
+      const _d2 = _amsDayKeyFormatter.format(new Date(now.getTime() + 2 * 86400000));
+      const _d2Pv = pvForecast.filter(p => _amsDayKeyFormatter.format(new Date(p.timestamp)) === _d2);
+      const _d2Prices = prices.filter(p => _amsDayKeyFormatter.format(new Date(p.timestamp)) === _d2).length;
+      if (_d2Prices > 0) {
+        const _d2Kwh = _d2Pv.reduce((s, p) => s + (p.pvPowerW || 0), 0) / 1000;
+        this.log(`[PV-D3] ${_d2}: ${_d2Pv.length} PV-hours (${_d2Pv.filter(p => p.pvPowerW > 0).length} >0W, ${_d2Kwh.toFixed(1)} kWh) for ${_d2Prices} price slots`);
+      }
+    }
 
     this.homey.app.logMem?.('[BatteryPolicy] opt:before-dp');
     this.optimizationEngine.compute(prices, soc, capacityKwh, maxChargePowerW, maxDischargePowerW, pvForecast, learnedRte, consumptionWPerSlot, minDischargePrice, consumptionMargin, effectivePvKwhTomorrow, adjustedTerminalPvKwh, _pvCloudFactor, refillConfidence, false, maxChargePrice);
@@ -6830,6 +6851,8 @@ if (debug) this.log(
     this._modeHist = null;
     userdataStore.removeJson(PV_PREDICTIONS_FILE);
     userdataStore.removeJson(WEAKPV_SHADOW_FILE);
+    userdataStore.removeJson(SOC_PLAN_FILE);
+    userdataStore.removeJson(NEARFLOOR_CATCH_FILE);
 
     // Clear p1Device reference
     this.p1Device = null;
@@ -6838,7 +6861,7 @@ if (debug) this.log(
   }
 
   /**
-   * Update two planning chart camera images (today + tomorrow) via quickchart.io.
+   * Update three planning chart camera images (today + tomorrow + day+2) via quickchart.io.
    * Called from _saveWidgetData() after every policy run.
    */
   async _updatePlanningChart(compact) {
@@ -6851,8 +6874,6 @@ if (debug) this.log(
     }
     // Guard: quickchart HTTP + image buffer adds ~30 MB; skip when heap is already elevated.
     let _heapChart = 0;
-    userdataStore.removeJson(SOC_PLAN_FILE);
-    userdataStore.removeJson(NEARFLOOR_CATCH_FILE);
     try { _heapChart = require('v8').getHeapStatistics().used_heap_size / 1048576; } catch (_) {}
     if (_heapChart > 35) {
       this.log(`[MEM] Planning chart update skipped — heap ${_heapChart.toFixed(1)} MB > 35 MB guard`);
@@ -6866,12 +6887,15 @@ if (debug) this.log(
       const dayKey = ts => _amsDayKeyFormatter.format(new Date(ts)); // YYYY-MM-DD
       const today    = dayKey(Date.now());
       const tomorrow = dayKey(Date.now() + 86400000);
+      const day2     = dayKey(Date.now() + 2 * 86400000);
 
       const todaySlots    = slots.filter(s => dayKey(s.ts) === today);
       const tomorrowSlots = slots.filter(s => dayKey(s.ts) === tomorrow);
+      const day2Slots     = slots.filter(s => dayKey(s.ts) === day2);
 
       this._chartToday    = { ...compact, slots: todaySlots };
       this._chartTomorrow = { ...compact, slots: tomorrowSlots };
+      this._chartDay2     = { ...compact, slots: day2Slots };
 
       // Only call image.update() when chart data has materially changed.
       // Each update() fires a Homey realtime event that can override another app's
@@ -6879,6 +6903,7 @@ if (debug) this.log(
       const hashSlots = slots => JSON.stringify(slots.map(s => `${s.ts}:${s.mode}:${s.price}`));
       const hashToday    = hashSlots(todaySlots);
       const hashTomorrow = hashSlots(tomorrowSlots);
+      const hashDay2     = hashSlots(day2Slots);
 
       // Today image
       if (!this.planningImageToday) {
@@ -6928,6 +6953,30 @@ if (debug) this.log(
         this._chartHashTomorrow = hashTomorrow;
       }
 
+      // Day+2 image ("overmorgen") — planned on estimated prices; same register-once-slots-exist
+      // rule as tomorrow (an empty first stream hides the tile until restart).
+      if (!this.planningImageDay2 && day2Slots.length > 0) {
+        this.planningImageDay2 = await this.homey.images.createImage();
+        this.planningImageDay2.setStream(async (stream) => {
+          if (this._isPredictiveMode) { stream.end(); return; }
+          if (!this._chartDay2 || !this._chartDay2.slots?.length) { stream.end(); return; }
+          let _h = 0; try { _h = require('v8').getHeapStatistics().used_heap_size / 1048576; } catch (_) {}
+          if (_h > 38) { this.log(`[MEM] Day+2 chart stream skipped — heap ${_h.toFixed(1)} MB > 38 MB`); stream.end(); return; }
+          try {
+            await ChartRenderer.streamPlanningChart(stream, this._chartDay2);
+          } catch (e) {
+            this.error('[Chart] Day+2 stream failed:', e.message);
+            if (!stream.destroyed) stream.end();
+          }
+        });
+        await this.setCameraImage('planning_day2', 'Batterij Overmorgen', this.planningImageDay2);
+        this._chartHashDay2 = null; // force first update
+      }
+      if (this.planningImageDay2 && day2Slots.length > 0 && hashDay2 !== this._chartHashDay2) {
+        await this.planningImageDay2.update();
+        this._chartHashDay2 = hashDay2;
+      }
+
       // PV forecast vs actual image
       const pvActual     = this.homey.settings.get('policy_pv_actual_today');
       const pvForecast   = this._liveState.policy_pv_forecast_hourly
@@ -6951,7 +7000,7 @@ if (debug) this.log(
         this._pvChartHash = pvHash;
       }
 
-      this.log('📊 Planning chart camera images updated (today + tomorrow + PV)');
+      this.log('📊 Planning chart camera images updated (today + tomorrow + day+2 + PV)');
     } catch (err) {
       this.error('Failed to update planning chart:', err);
     } finally {
