@@ -13,6 +13,7 @@ const ChartRenderer = require('../../lib/chart-renderer');
 const { sanitizeSoc, createState } = require('../../lib/soc-glitch-guard');
 const userdataStore = require('../../lib/userdata-store');
 const hindcast = require('../../lib/model-hindcast');
+const { mergeSocPlan } = require('../../lib/soc-plan');
 const { computeDailyProfit } = require('../../lib/daily-profit');
 
 const debug = false;
@@ -44,6 +45,10 @@ const PV_PREDICTIONS_FILE    = 'pv-predictions-recent';
 // The weak-PV shadow ring, same move — see _appendWeakPvShadowRow.
 const WEAKPV_SHADOW_FILE     = 'weakpv-shadow';
 const MODE_HISTORY_DAYS      = 23;
+// Planned-SoC snapshot (policy_soc_plan, 48 kB) and the near-floor chatter catch ring (38 kB):
+// same move. The settings page fetches soc-plan.json itself; nothing reads the catch ring but the app.
+const SOC_PLAN_FILE          = 'soc-plan';
+const NEARFLOOR_CATCH_FILE   = 'nearfloor-chatter-catch';
 const MODE_HISTORY_BUCKET_MS = 15 * 60 * 1000;
 const MODE_HISTORY_FILE_RE   = /^mode-history-(\d{4}-\d{2}-\d{2})\.json$/;
 
@@ -4806,12 +4811,17 @@ if (debug) this.log(
           // Seed from the PERSISTED setting, not only from _liveState: _liveState is in-memory and
           // resets on restart, so a restart used to silently drop every catch collected so far
           // (8 catches from the 2026-07-26 near-floor window were lost that way).
-          const _persisted = this.homey.settings.get('nearfloor_chatter_catch');
-          const _ring = Array.isArray(this._liveState?.nearfloor_chatter_catch)
-            ? this._liveState.nearfloor_chatter_catch
+          // The ring lives on /userdata; the legacy settings key seeds it once, then goes away.
+          const _legacy = this.homey.settings.get('nearfloor_chatter_catch');
+          const _persisted = userdataStore.readJson(NEARFLOOR_CATCH_FILE) ?? _legacy;
+          const _ring = Array.isArray(this._nearFloorRing)
+            ? this._nearFloorRing
             : (Array.isArray(_persisted) ? _persisted : []);
           _ring.unshift({ prev: _prev, cur: _snap });
-          this._setLive('nearfloor_chatter_catch', _ring.slice(0, 4));
+          this._nearFloorRing = _ring.slice(0, 4);
+          if (userdataStore.writeJson(NEARFLOOR_CATCH_FILE, this._nearFloorRing) && _legacy !== undefined && _legacy !== null) {
+            try { this.homey.settings.unset('nearfloor_chatter_catch'); } catch (_) {}
+          }
           this.log(`🎯 nearfloor-chatter caught: ${_prev.dpAction0}→${_slot0} @SoC ${soc}% floor ${_floorPct}% price €${_snap.prices[0]} (pair persisted)`);
         }
         this._nearFloorPrevSnap = _snap;
@@ -4977,21 +4987,22 @@ if (debug) this.log(
       // ── SoC plan snapshot: first planned SoC per slot, never overwritten ──
       // Allows the frontend to show "planned XX%" alongside actual SoC for past slots.
       try {
-        const nowTs = Date.now();
-        let socPlan = this._liveState.policy_soc_plan || this.homey.settings.get('policy_soc_plan') || {};
-        // Prune entries older than 48h
-        for (const ts of Object.keys(socPlan)) {
-          if (nowTs - new Date(ts).getTime() > 48 * 3600 * 1000) delete socPlan[ts];
+        // Lives on /userdata (keys = epoch ms); the legacy settings key seeds it once, then goes away.
+        const _legacySoc = this.homey.settings.get('policy_soc_plan');
+        const _prevPlan = this._socPlan ?? userdataStore.readJson(SOC_PLAN_FILE) ?? _legacySoc ?? {};
+        const { plan: socPlan, changed } = mergeSocPlan(_prevPlan, planningSchedule, Date.now());
+        this._socPlan = socPlan;
+        const _needsWrite = changed || (_legacySoc != null);
+        if (_needsWrite && userdataStore.writeJson(SOC_PLAN_FILE, socPlan) && _legacySoc != null) {
+          try { this.homey.settings.unset('policy_soc_plan'); } catch (_) {}
         }
-        // Add new timestamps only — never overwrite (first plan wins for past slots)
-        let changed = false;
-        for (const slot of planningSchedule) {
-          if (slot.socProjected != null && !(slot.timestamp in socPlan)) {
-            socPlan[slot.timestamp] = { soc: slot.socProjected, consumptionW: slot.consumptionW ?? null };
-            changed = true;
+        // The catch ring only writes on a (rare) new catch, so its legacy 38 kB would linger: move it now.
+        const _legacyNf = this.homey.settings.get('nearfloor_chatter_catch');
+        if (_legacyNf != null) {
+          if (userdataStore.readJson(NEARFLOOR_CATCH_FILE) != null || userdataStore.writeJson(NEARFLOOR_CATCH_FILE, _legacyNf)) {
+            try { this.homey.settings.unset('nearfloor_chatter_catch'); } catch (_) {}
           }
         }
-        if (changed) this._setLive('policy_soc_plan', socPlan);
       } catch (e) { /* non-critical */ }
 
       // ── Battery expansion analysis (non-critical) ──────────────────────────
@@ -6840,6 +6851,8 @@ if (debug) this.log(
     }
     // Guard: quickchart HTTP + image buffer adds ~30 MB; skip when heap is already elevated.
     let _heapChart = 0;
+    userdataStore.removeJson(SOC_PLAN_FILE);
+    userdataStore.removeJson(NEARFLOOR_CATCH_FILE);
     try { _heapChart = require('v8').getHeapStatistics().used_heap_size / 1048576; } catch (_) {}
     if (_heapChart > 35) {
       this.log(`[MEM] Planning chart update skipped — heap ${_heapChart.toFixed(1)} MB > 35 MB guard`);

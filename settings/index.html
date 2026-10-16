@@ -695,7 +695,7 @@
       'policy_all_prices_15min', 'policy_consumption_profile', 'policy_daily_profit', 'policy_debug_top3high',
       'policy_debug_top3low', 'policy_explainability', 'policy_last_run_debug', 'policy_mode',
       'policy_optimizer_schedule', 'policy_pv_actual_today', 'policy_pv_bias', 'policy_pv_forecast_hourly',
-      'policy_soc_plan', 'policy_weather_fetched_at', 'policy_weather_hourly', 'policy_wind_data',
+      'policy_weather_fetched_at', 'policy_weather_hourly', 'policy_wind_data',
       'pv_surplus_forecast', 'today_self_sufficiency', 'ws_journal', 'ws_snapshots'];
     function homeyGetSettings(hy, cb) {
       Promise.all(UI_SETTING_KEYS.map(k => new Promise(resolve => {
@@ -1054,14 +1054,14 @@
           const dominantMode = modes.sort((a, b) => modes.filter(m => m === a).length - modes.filter(m => m === b).length).pop();
 
           const plannedSocs = hourIntervals.map(i => {
-            const p = socPlan[i.timestamp];
+            const p = socPlan[i.timestamp.getTime()];
             if (p == null) return null;
             const soc = typeof p === 'object' ? p.soc : p; // handle old (number) and new (object) format
             return soc != null ? soc * 100 : null;
           }).filter(v => v != null);
           const avgPlannedSoc = plannedSocs.length ? plannedSocs.reduce((s, v) => s + v, 0) / plannedSocs.length : null;
           const plannedConsumptions = hourIntervals.map(i => {
-            const p = socPlan[i.timestamp];
+            const p = socPlan[i.timestamp.getTime()];
             return (p != null && typeof p === 'object') ? p.consumptionW : null;
           }).filter(v => v != null);
           const avgPlannedConsumptionW = plannedConsumptions.length
@@ -2087,7 +2087,12 @@
       const lang = await Homey.getLanguage();
       const policyState = settings['battery_policy_state'];
       const currentSOC = policyState?.batterySOC ?? 50;
-      const socPlan = settings['policy_soc_plan'] || {};
+      /* Planned-SoC snapshot lives on /userdata (keys = epoch ms), not in the settings blob. */
+      let socPlan = {};
+      try {
+        const _r = await fetch('/app/com.homewizard/userdata/soc-plan.json');
+        if (_r.ok) socPlan = (await _r.json()) || {};
+      } catch (e) { /* missing file = no plan yet */ }
 
       /* Day files to pull once for all three history consumers below: the past-slot fill and the
          event list need the last 24h, and the daily-profit table needs any completed day it has
