@@ -12,6 +12,14 @@
 //               and slots beyond the 24h window cannot move it.
 
 const fc = require('fast-check');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+// The 15-min list is persisted to /userdata/prices-15min.json (not settings), so point it at a tmpdir.
+const udDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pfprops-'));
+process.env.HOMEY_USERDATA_DIR = udDir;
+const PRICES15_FILE = path.join(udDir, 'prices-15min.json');
 const TariffManager = require('../lib/tariff-manager');
 const PolicyEngine = require('../lib/policy-engine');
 const PriceForecastProvider = require('../lib/price-forecast-provider');
@@ -102,13 +110,16 @@ property('M1: real beats estimate, estimates only fill gaps, only in mode on', m
 property('M1: nothing estimated is ever persisted', mergeArb, (c) => {
   const out = mergeOf({ ...c, mode: 'on' });
   const written = {};
+  try { fs.unlinkSync(PRICES15_FILE); } catch (_) { /* no file from a previous case */ }
   const homey = { log() {}, settings: { get: () => null, set: (k, v) => { written[k] = v; } } };
   const tm = new TariffManager(homey, { enable_dynamic_pricing: false });
   tm._schedulePricesPersist({ all15min: out, allPrices: out });
   if (!tm._pricesPersistTimer) return out.every(p => !p.estimated) || out.length === 0;
   tm._pricesPersistTimer._onTimeout();
   clearTimeout(tm._pricesPersistTimer);
-  const blobs = [written.policy_all_prices_15min, written.policy_all_prices].filter(Array.isArray);
+  let prices15 = null;
+  try { prices15 = JSON.parse(fs.readFileSync(PRICES15_FILE, 'utf8')); } catch (_) { /* nothing written */ }
+  const blobs = [prices15, written.policy_all_prices].filter(Array.isArray);
   const realCount = out.filter(p => !p.estimated).length;
   return blobs.every(b => !b.some(p => p.estimated) && b.length === realCount);
 });
@@ -160,5 +171,6 @@ property('C1c: estimated slots beyond 24h never move the ceiling', ceilingArb, (
   return Math.abs(ceil(real.concat(far), c.rte) - ceil(real, c.rte)) <= EPS;
 });
 
+fs.rmSync(udDir, { recursive: true, force: true });
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);

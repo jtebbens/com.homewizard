@@ -2122,7 +2122,14 @@
       }
 
       /* ── Try to get 15-minute prices first, fall back to hourly ── */
-      const allPrices15min = settings['policy_all_prices_15min'] || [];
+      /* The 15-min list lives on /userdata (re-saved ~133x/day, not worth riding in the settings blob);
+         the legacy settings key is the fallback until the first file write lands. */
+      let allPrices15min = [];
+      try {
+        const _pr = await fetch('/app/com.homewizard/userdata/prices-15min.json');
+        if (_pr.ok) allPrices15min = (await _pr.json()) || [];
+      } catch (e) { /* missing file = fall back below */ }
+      if (!allPrices15min.length) allPrices15min = settings['policy_all_prices_15min'] || [];
       const allPricesHourly = settings['policy_all_prices'] || [];
       
       const priceResolution = deviceSettings['price_resolution'] || '15min';

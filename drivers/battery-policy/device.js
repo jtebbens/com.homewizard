@@ -3231,7 +3231,7 @@ if (debug) this.log(
     const use1h     = this.getSetting('price_resolution') === '1h';
     const priceData = use1h
       ? (this.homey.settings.get('policy_all_prices') || [])
-      : (this.homey.settings.get('policy_all_prices_15min') || []);
+      : TariffManager.readPrices15min(this.homey);
     const step      = use1h ? 3600 * 1000 : 15 * 60 * 1000;
     const now       = Date.now();
 
@@ -6853,6 +6853,7 @@ if (debug) this.log(
     userdataStore.removeJson(WEAKPV_SHADOW_FILE);
     userdataStore.removeJson(SOC_PLAN_FILE);
     userdataStore.removeJson(NEARFLOOR_CATCH_FILE);
+    userdataStore.removeJson(TariffManager.PRICES_15MIN_FILE);
 
     // Clear p1Device reference
     this.p1Device = null;

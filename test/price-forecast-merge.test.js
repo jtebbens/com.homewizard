@@ -10,6 +10,13 @@
 // those back (diagnose page, ROI, price history) would score a forecast as a realised price.
 
 const assert = require('assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+// The 15-min list is persisted to /userdata/prices-15min.json (not settings), so point it at a tmpdir.
+const udDir = fs.mkdtempSync(path.join(os.tmpdir(), 'pfmerge-'));
+process.env.HOMEY_USERDATA_DIR = udDir;
 const TariffManager = require('../lib/tariff-manager');
 
 let passed = 0;
@@ -99,10 +106,12 @@ test('estimated slots are never persisted to settings', () => {
   });
   tm._pricesPersistTimer._onTimeout();          // fire the 60s debounce now
   clearTimeout(tm._pricesPersistTimer);
-  assert.strictEqual(written.policy_all_prices_15min.length, 1, '15-min blob must hold only real prices');
+  const prices15 = JSON.parse(fs.readFileSync(path.join(udDir, 'prices-15min.json'), 'utf8'));
+  assert.strictEqual(prices15.length, 1, '15-min blob must hold only real prices');
   assert.strictEqual(written.policy_all_prices.length, 1, 'hourly blob must hold only real prices');
-  assert.ok(!written.policy_all_prices_15min.some(p => p.estimated), 'no estimated slot may be written');
+  assert.ok(!prices15.some(p => p.estimated), 'no estimated slot may be written');
 });
 
+fs.rmSync(udDir, { recursive: true, force: true });
 console.log(`\n${passed} passed, ${failed} failed`);
 process.exit(failed > 0 ? 1 : 0);
