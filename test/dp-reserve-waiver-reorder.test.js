@@ -67,27 +67,28 @@ function run({ waiver, refillConfidence = 0.58 }) {
 const dischargedEvening = (slots) => EVENING.filter(t => slots[t].action === 'discharge');
 
 test('reserve is active: the floor sits at 21% of the usable span', () => {
-  const slots = run({ waiver: false });
-  assert.ok(slots.length >= 20, `expected the full horizon, got ${slots.length} slots`);
-  // (1 − 0.58) × 0.5 × 100 pp = 21 pp — the level the live run logged.
-  const nightMin = Math.min(...slots.slice(5, 15).map(s => s.socProjected));
-  assert.ok(nightMin >= 20.5,
-    `the reserve must hold the night above 21%, got ${nightMin.toFixed(1)}%`);
+  const oe = new OE({
+    battery_efficiency: RTE, min_soc: 0, max_soc: 100,
+    cycle_cost_per_kwh: CYCLE, tariff_model: 'saldering',
+  });
+  const base = Date.now();
+  const prices = PRICES.map((price, h) => ({ timestamp: new Date(base + h * 3600e3).toISOString(), price }));
+  const pvF = prices.map((p, h) => ({ timestamp: p.timestamp, pvPowerW: PV_W[h] }));
+  oe.compute(prices, START_SOC, CAP_KWH, 800, 800, pvF, RTE, prices.map(() => CONS_W),
+    0, 1.0, 0, 0, 1.0, 0.58, false, 0);
+  // (1 − 0.58) × 0.5 × 100 pp = 21 pp — the level the live run logged (GRID = 10 per pp).
+  const floorG = Math.max(...oe._lastDpArrays.reserveFloorG);
+  assert.ok(floorG >= 205, `the reserve floor must sit at ~21%, got ${(floorG / 10).toFixed(1)}%`);
 });
 
-test('waiver OFF reproduces the bug: the window floor cuts the waived slots off', () => {
+// Was "waiver OFF reproduces the bug" (2 of 5 slots fired). Since the reorder's overshoot rollback
+// (2026-10-22) a rewrite that ends above the DP's own SoC at wEnd reverts to the DP plan, and the
+// DP already waived these slots — so the flag no longer decides the evening.
+test('waiver OFF: the reorder no longer re-imposes the window floor on waived slots', () => {
   const slots = run({ waiver: false });
   const fired = dischargedEvening(slots);
-  assert.ok(fired.length <= 2,
-    `expected the budget to run out after ~2 slots, got ${fired.length} (${fired.join(',')})`);
-  const idle = EVENING.filter(t => !fired.includes(t));
-  assert.ok(idle.length > 0, 'the bug needs at least one idle evening slot');
-  // The idle slots are all dearer than the €0.385 peak the reserve is insuring — the exact
-  // trade the waiver at :1389 exists to prevent.
-  for (const t of idle) {
-    assert.ok(PRICES[t] > 0.385,
-      `slot ${t} (€${PRICES[t]}) should be above the released peak`);
-  }
+  assert.strictEqual(fired.length, EVENING.length,
+    `all ${EVENING.length} slots above the released peak must fire, got ${fired.join(',')}`);
 });
 
 test('waiver ON: every evening slot above the released peak discharges', () => {

@@ -68,6 +68,12 @@ always traces back here first. It is now surfaced live in `policy_last_run_debug
    runtime never delivers. **After ANY change to the reorder block, hand-trace the rollback guard
    with a trickle slot inside the window.** Two sessions were lost to this; see CLAUDE.md
    "Reorder-block fixes" note. Guarded by property invariant 33 (standby never gains SoC).
+   Since 2026-10-22 the guard is two-sided: it also reverts when the re-sim ends more than 0.1pp
+   ABOVE the DP's own SoC at `wEnd` (`rawEndG`). Slots ≥ wEnd keep the DP trajectory, so an
+   overshoot is a cliff on a non-discharge slot (live: flat 35% to 11:30, 0% at 11:45 — the budget
+   bottom held a reserve floor the DP had waived). The reorder chooses WHICH slots discharge, not
+   how much. Side effect: a reorder that moves discharge in front of a trickle slot (less
+   max-SoC clipping → higher end SoC) now reverts to the DP plan. Guarded by invariant 16e.
    The re-sim starts at the SoC the battery really has entering the window, never at the budget
    `windowStartSocG` (= `peakWindowSocG` under the arb gate, which already holds the in-window
    top-ups): starting there and re-adding the top-ups counted them twice (live 2026-10-09: 0% real,

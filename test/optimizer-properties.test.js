@@ -1328,6 +1328,60 @@ testInvariant('16b:priciest-first-with-reserve-floor',
 );
 
 // ─────────────────────────────────────────────────────────────────────────────
+// INVARIANT 16e
+// "socProjected never drops over a slot that does not discharge"
+//
+// The reorder re-simulates socProjected only inside [wStart, wEnd); slots >= wEnd keep the DP's
+// trajectory. Its budget bottom takes the reserve floor of the last window slot, which can sit
+// above the DP's own SoC there when the DP waived the floor on pricier slots. A start SoC at/above
+// that floor then held the whole window flat and left a cliff at wEnd on a preserve slot
+// (live 2026-10-22: flat 35% to 11:30, 0% at 11:45). Same structure as 16b, but the window prices
+// straddle the tail so some slots are waived, and the start SoC spans the floor.
+// ─────────────────────────────────────────────────────────────────────────────
+
+log('## Invariant 16e — no-soc-drop-without-discharge\n');
+
+testInvariant('16e:no-soc-drop-without-discharge',
+  fc.tuple(
+    settingsArb,
+    fc.record({
+      capacityKwh:   fc.double({ min: 1.0, max: 6.0, noNaN: true, noDefaultInfinity: true }),
+      maxChargeW:    fc.integer({ min: 400, max: 3000 }),
+      maxDischargeW: fc.integer({ min: 400, max: 3000 }),
+      currentSoc:    fc.double({ min: 0, max: 94, noNaN: true, noDefaultInfinity: true }),
+    }),
+    fc.array(fc.double({ min: 0.250, max: 0.460, noNaN: true, noDefaultInfinity: true }),
+             { minLength: 4, maxLength: 12 }),
+    fc.integer({ min: 2, max: 5 }),
+    fc.double({ min: 0.20, max: 0.75, noNaN: true, noDefaultInfinity: true }),
+  ),
+  ([settings, base, prePrices, pvLen, refillConfidence]) => {
+    const { maxChargeW } = base;
+    const pvPrices   = Array(pvLen).fill(0.10);
+    const tailPrices = [0.385, 0.370];
+    const priceValues = [...prePrices, ...pvPrices, ...tailPrices];
+    const prices = makePriceSlots(priceValues);
+    const pvWValues = [
+      ...prePrices.map(() => 0),
+      ...pvPrices.map(() => maxChargeW + 800),
+      ...tailPrices.map(() => 0),
+    ];
+    const eng = runCompute(settings, {
+      ...base, prices, pvForecast: makePvForecast(prices, pvWValues),
+      consumptionW: priceValues.map(() => 500), minDischargePrice: 0.220,
+      refillConfidence, pvKwhTomorrow: 0,
+    });
+    if (!eng._schedule) return true;
+    const slots = eng._schedule.slots;
+    for (let t = 0; t + 1 < slots.length; t++) {
+      if (slots[t].action === 'discharge') continue;
+      if (slots[t].socProjected - slots[t + 1].socProjected > 1) return false;
+    }
+    return true;
+  }
+);
+
+// ─────────────────────────────────────────────────────────────────────────────
 // INVARIANT 16c
 // "Reorder budget uses DP terminal SoC, not minSoc, when wEnd = N"
 //
