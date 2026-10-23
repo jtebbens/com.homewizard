@@ -172,5 +172,35 @@ test('chart: cheap hour without PV still charges from the grid', () => {
     `night grid charge must survive the export test, got '${hwMode}'`);
 });
 
+// ─── PV below house load — live 2026-10-23 plan for 24-10 12:15-15:30 ─────────
+// The runtime only forms a store-vs-export verdict at ≥50W net surplus (_computePvFlags
+// _needsVerdict); below that _pvStoreWins stays undefined and a cheap DP charge goes to_full.
+// The chart vetoed on any pvW > 0, so 13 slots at PV 380-670W under 620-1420W load drew
+// 'standby' and a flat SoC, then snapped to the DP curve: 7.4% → 100% in one quarter.
+
+test('runtime: cheap hour, PV below house load (no verdict) → to_full', () => {
+  const eng = new PolicyEngine({ log() {} }, SETTINGS);
+  const mode = eng._mapPolicyToHwMode('charge', runtimeCtx(undefined, {
+    tariff: { currentPrice: 0.135 },
+    p1: { resolved_gridPower: 285, battery_power: 0, pv_power_estimated: 674, avg_consumption_w: 959 },
+  }));
+  assert.strictEqual(mode, 'to_full', `no surplus → no export veto, got '${mode}'`);
+});
+
+test('chart: cheap hour, PV below house load → to_full, like the runtime', () => {
+  const eng = new PolicyEngine({ log() {} }, SETTINGS);
+  const { hwMode } = eng._mapActionToHwModeForPlanning('charge',
+    planningArgs(0.123, { price: 0.135, maxChargePrice: 0.163, pvW: 674, consumptionW: 959 }));
+  assert.strictEqual(hwMode, 'to_full',
+    `nothing to export → chart must keep the DP grid charge, got '${hwMode}'`);
+});
+
+test('chart: cheap hour, surplus just above the 50W verdict floor → standby', () => {
+  const eng = new PolicyEngine({ log() {} }, SETTINGS);
+  const { hwMode } = eng._mapActionToHwModeForPlanning('charge',
+    planningArgs(0.123, { price: 0.135, maxChargePrice: 0.163, pvW: 660, consumptionW: 600 }));
+  assert.strictEqual(hwMode, 'standby', `60W surplus with export winning → veto, got '${hwMode}'`);
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);
