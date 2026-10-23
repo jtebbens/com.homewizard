@@ -5198,6 +5198,80 @@ if (inv71Probed === 0) {
   failedInvariants.push({ name: '71:vacuous-region-never-reached' });
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+// INVARIANT 73 — the plan only grid-charges where the runtime will
+//
+// The runtime grid-charges at price <= max(max_charge_price, storeValue(highest price in the
+// 24h after now)). The DP looks across its whole horizon, so it planned charges for a peak more
+// than 24h out that the runtime refused when the slot came (live 2026-10-23: €0.136 against a
+// €0.123 ceiling, chart SoC 0→100%). Two halves:
+//   (a) consistency: no 'charge' slot above the ceiling as seen from that slot;
+//   (b) dominance: the ceiling gate (actionSrc 'C') never cancels a charge at or below it.
+// The ceiling is recomputed here from the definition, not through chargeCeiling().
+// Shape: early slots, a 24h+ gap, then the peak — so a covered early slot can only be repaid
+// by a peak outside its own window, the case the gate exists for.
+// ─────────────────────────────────────────────────────────────────────────────
+
+log('## Invariant 73 — charge-only-under-runtime-ceiling\n');
+
+let inv73Fired = 0;
+
+const inv73Arb = fc.tuple(
+  fc.record({
+    battery_efficiency: fc.double({ min: 0.65, max: 0.85, noNaN: true, noDefaultInfinity: true }),
+    min_soc:            fc.constant(0),
+    max_soc:            fc.constant(100),
+    cycle_cost_per_kwh: fc.double({ min: 0.0, max: 0.10, noNaN: true, noDefaultInfinity: true }),
+    max_charge_price:   fc.double({ min: 0.05, max: 0.25, noNaN: true, noDefaultInfinity: true }),
+    export_price_ratio: fc.constant(1.0),
+  }),
+  // Prices relative to a flat gap price g (fast-check biases absolute doubles to their bounds,
+  // which put every early slot at ~0, under any ceiling). Early = g × 0.86-0.98 sits above the
+  // early slots' own ceiling g × rte − wear (rte ≤ 0.85) yet below the gap; the peak is >24h out.
+  fc.array(fc.double({ min: 0.86, max: 0.98, noNaN: true, noDefaultInfinity: true }),
+    { minLength: 2, maxLength: 8 }),                                          // early, × g
+  fc.double({ min: 0.15, max: 0.35, noNaN: true, noDefaultInfinity: true }), // g, flat gap price
+  fc.integer({ min: 24, max: 28 }),                                           // gap hours: fills early's 24h window
+  fc.array(fc.double({ min: 2.5, max: 4.0, noNaN: true, noDefaultInfinity: true }),
+    { minLength: 1, maxLength: 4 }),                                          // peak, × g
+  fc.array(fc.double({ min: -0.05, max: 0.30, noNaN: true, noDefaultInfinity: true }),
+    { minLength: 0, maxLength: 24 }),                                         // tail
+  fc.double({ min: 0, max: 80, noNaN: true, noDefaultInfinity: true }),       // currentSoc
+);
+
+const inv73 = ([settings, earlyX, gapPrice, gapLen, peakX, tail, currentSoc]) => {
+  const values = earlyX.map(x => x * gapPrice).concat(Array(gapLen).fill(gapPrice), peakX.map(x => x * gapPrice), tail);
+  const prices = makePriceSlots(values);
+  const eng = runCompute(settings, {
+    capacityKwh: 2.688, maxChargeW: 800, maxDischargeW: 800, currentSoc,
+    prices, consumptionW: values.map(() => 300),
+    minDischargePrice: 0, pvKwhTomorrow: 0, terminalPvKwhTomorrow: 0,
+  });
+  const slots = eng._schedule?.slots;
+  if (!slots?.length) return true;
+  // Only slots whose whole 24h window lies inside the horizon: past that the runtime will know
+  // prices this horizon does not, so there is no ceiling to hold the plan to.
+  for (let t = 0; t + 24 <= values.length - 1; t++) {
+    const ahead = values.slice(t + 1, t + 25).filter(p => p > 0);   // hourly: (t, t+24h]
+    const ceiling = ahead.length
+      ? Math.max(settings.max_charge_price, storeValue(Math.max(...ahead), settings.battery_efficiency, settings.cycle_cost_per_kwh))
+      : settings.max_charge_price;
+    if (slots[t].action === 'charge' && values[t] > ceiling + 1e-9) return false;          // (a)
+    if (slots[t].actionSrc === OptimizationEngine.ACTION_SRC.CEILING) {
+      inv73Fired++;
+      if (values[t] <= ceiling + 1e-9) return false;                                       // (b)
+    }
+  }
+  return true;
+};
+testInvariant('73:charge-only-under-runtime-ceiling', inv73Arb, inv73);
+log(`Invariant 73: ceiling gate fired on ${inv73Fired} slots.\n`);
+if (inv73Fired === 0) {
+  console.error('   ⚠ invariant 73 never reached its region — the assertion was vacuous');
+  totalFailed++;
+  failedInvariants.push({ name: '73:vacuous-region-never-reached' });
+}
+
 // ─── Summary ──────────────────────────────────────────────────────────────────
 
 console.log('\n' + '─'.repeat(60));
