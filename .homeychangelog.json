@@ -1642,5 +1642,8 @@
   },
   "3.19.9": {
     "en": "Bugfix DP forecasted price 2 days ahead impacting to early charge mode"
+  },
+  "3.19.10": {
+    "en": "Additional log lines to assist user reported issue on EV flow card"
   }
 }
