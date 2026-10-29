@@ -2018,16 +2018,14 @@ testInvariant('23:standby-not-overridden-when-cheaper-pv-ahead',
   }
 );
 
-// ─── Scenario — discharge-topup cycle never net-negative ─────────────────────
+// ─── Scenario — discharge is not followed by a buy-back ──────────────────────
 // Fixed-input regression (fc.constant → exactly 1 scenario), not property coverage.
-// Concrete regression: [€0.493, €0.380], SoC=50%, RTE=0.733, cycleCost=0.075.
-// Break-even P_d = (0.380 + 0.075) / 0.733 ≈ 0.621. 0.493 < 0.621 → net loss.
-// terminalFactor=0 (pvKwhTomorrow=2.2, pvRefill=2.2/2.688=0.818≥0.8). maxChargePrice=0.40
-// activates topup modelling. DP must NOT discharge at t=0.
-// pvKwhTomorrow deliberately kept BELOW the reorder-guard's PV-headroom gate
-// (0.9×2.688=2.42 — see OptimizationEngine.pvHeadroomGateOpen / Invariant 34): this
-// scenario tests the guard firing under genuinely-no-headroom conditions. 3.0 was used
-// originally (predating the headroom gate) and coincidentally tripped it.
+// [€0.493, €0.380], SoC=50%, RTE=0.733, cycleCost=0.075, terminalFactor=0 (pvKwhTomorrow=2.2,
+// pvRefill 0.818≥0.8: energy left at the end is worth nothing). Until 2026-10-29 the DP forced a
+// grid top-up at €0.380 once SoC fell below 40%, so this scenario asserted it must NOT discharge
+// at t=0 (discharge €0.493 < break-even (0.380+0.075)/0.733 = €0.621 of the forced refill). The
+// top-up is gone: nothing buys the energy back, so discharging at €0.493 is pure gain and buying
+// at €0.380 can never be repaid. Assert both.
 log('## Scenario — discharge-topup-net-loss-guard\n');
 testInvariant('scenario:discharge-topup-net-loss-guard',
   fc.constant(null),
@@ -2041,18 +2039,16 @@ testInvariant('scenario:discharge-topup-net-loss-guard',
     );
     const slots = eng._schedule?.slots ?? [];
     if (!slots.length) return true;
-    return slots[0]?.action !== 'discharge';
+    return slots[0]?.action === 'discharge' && slots[1]?.action !== 'charge';
   },
   1
 );
 
-// ─── Scenario — higher maxChargePrice never breaks the net-loss-guard ────────
+// ─── Scenario — a higher maxChargePrice does not cause a buy-back ────────────
 // Fixed-input regression (fc.constant → exactly 1 scenario), not property coverage.
-// Same regression as scenario:discharge-topup-net-loss-guard, but maxChargePrice=0.60 (simulating the dynamic
-// ceiling exceeding the static setting, project_charge_price_static_vs_dynamic_gap).
-// The ceiling can only raise topup-avoidance permissiveness, never force a
-// net-losing discharge — assert the guard still holds at the higher ceiling.
-// pvKwhTomorrow=2.2 for the same below-headroom reason as that scenario.
+// Same input as scenario:discharge-topup-net-loss-guard, but maxChargePrice=0.60 (the dynamic
+// ceiling exceeding the static setting, project_charge_price_static_vs_dynamic_gap). A looser
+// ceiling must not turn the unrepayable €0.380 slot into a charge.
 log('## Scenario — higher-maxChargePrice-preserves-net-loss-guard\n');
 testInvariant('scenario:higher-maxChargePrice-preserves-net-loss-guard',
   fc.constant(null),
@@ -2066,7 +2062,7 @@ testInvariant('scenario:higher-maxChargePrice-preserves-net-loss-guard',
     );
     const slots = eng._schedule?.slots ?? [];
     if (!slots.length) return true;
-    return slots[0]?.action !== 'discharge';
+    return slots[0]?.action === 'discharge' && slots[1]?.action !== 'charge';
   },
   1
 );
@@ -2576,19 +2572,16 @@ testInvariant('30:asymmetric-export-dominance',
 );
 
 // ─────────────────────────────────────────────────────────────────────────────
-// INVARIANT 31 — topup forward-sim consistency (controlled world)
+// INVARIANT 31 — no forced top-up: holding stays free (controlled world)
 //
-// The backward pass values preserve/standby at a topup-firing slot with SoC < 40%
-// as a forced grid charge (lowSocGridTopUp mirror); the forward pass must take the
-// same SoC step and flag the slot (topupForced). Controlled world: no PV and
-// minDischargePrice above every price, so no discharge / reorder / island / sweep
-// can rewrite the trajectory — the firing predicate is rebuilt externally and the
-// equivalence must hold slot for slot:
-//   preserve slot ∧ firing ∧ entering SoC < 40%  ⇔  topupForced, and
-//   topupForced ⇒ SoC strictly rises across the slot.
+// Until 2026-10-29 the backward pass valued preserve/standby on a cheap sub-40% slot as a
+// forced grid charge, so "do nothing" did not exist there and the DP charged then discharged at
+// the same price (live 2026-10-29). Controlled world: no PV and minDischargePrice above every
+// price, so no discharge / reorder / island / sweep can rewrite the trajectory. Every SoC rise
+// must then come from a slot the DP labels 'charge', and no slot may carry topupForced.
 // ─────────────────────────────────────────────────────────────────────────────
 
-log('## Invariant 31 — topup-forward-sim-consistency\n');
+log('## Invariant 31 — no-forced-topup\n');
 
 const inv31Arb = fc.tuple(
     settingsArb,
@@ -2608,43 +2601,16 @@ const inv31 = (SLOT_H) => ([settings, base, priceValues, maxChargePrice]) => {
       maxChargePrice,
     });
     const slots = eng._schedule?.slots ?? [];
-    if (!slots.length) return true;
-
-    // External rebuild of the engine's topupFiringSlots predicate (no PV → coverage 0):
-    // price ≤ maxChargePrice AND price ≤ min(next 8 HOURS of positive prices) + 0.001.
-    // The engine's window is `Math.ceil(8 / slotH)` slots (optimization-engine.js:1005), so
-    // the mirror must scale with it — a fixed 8 would compare against the wrong window below
-    // hourly resolution and make this equivalence test pass or fail for the wrong reason.
-    // Plus repayability (invariant 72): a forced charge needs a later price that pays back
-    // price + cycle after RTE, or the terminal ceiling (horizonMax × 0.8 × RTE × terminalFactor).
-    const lookAhead = Math.ceil(8 / SLOT_H);
-    const rte = settings.battery_efficiency, cc = settings.cycle_cost_per_kwh;
-    const tf = eng._schedule.terminalFactor;
-    const horizonMax = Math.max(0, ...priceValues);
-    const firing = priceValues.map((p, t) => {
-      if (!(p <= maxChargePrice)) return false;
-      let minFuture = p;
-      for (let j = t + 1; j < Math.min(t + 1 + lookAhead, priceValues.length); j++) {
-        if (priceValues[j] > 0) minFuture = Math.min(minFuture, priceValues[j]);
-      }
-      const suffixMax = Math.max(0, ...priceValues.slice(t + 1));
-      const repayable = !(p > 0 && p + 0.5 * cc
-        > Math.max(suffixMax * rte - 0.5 * cc, horizonMax * 0.8 * rte * tf) + 0.002);
-      return p <= minFuture + 0.001 && repayable;
-    });
-
     for (let t = 0; t < slots.length; t++) {
-      const s = slots[t];
-      const shouldFire = s.action === 'preserve' && firing[t] && s.socProjected < 40;
-      if (!!s.topupForced !== shouldFire) return false;
-      if (s.topupForced && t + 1 < slots.length
-          && !(slots[t + 1].socProjected > s.socProjected)) return false;
+      if (slots[t].topupForced) return false;
+      if (t + 1 < slots.length && slots[t + 1].socProjected > slots[t].socProjected
+          && slots[t].action !== 'charge') return false;
     }
     return true;
 };
 
-testInvariant('31:topup-forward-sim-consistency', inv31Arb, inv31(1));
-testInvariant('31:topup-forward-sim-consistency@15min', inv31Arb, inv31(0.25), RUNS_15MIN);
+testInvariant('31:no-forced-topup', inv31Arb, inv31(1));
+testInvariant('31:no-forced-topup@15min', inv31Arb, inv31(0.25), RUNS_15MIN);
 
 // ─────────────────────────────────────────────────────────────────────────────
 // INVARIANT 72 — a forced top-up is always repayable
@@ -2683,6 +2649,75 @@ testInvariant('72:topup-never-unrepayable', inv31Arb, inv72);
 if (inv72Probed === 0) {
   totalFailed++;
   failedInvariants.push({ name: '72:vacuous-region-never-reached' });
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// INVARIANT 74 — no charge→discharge churn below break-even
+//
+// Economic dominance: buying energy and selling it again within 2h for less than it cost
+// (price × RTE − ½cycle on the way out vs price + ½cycle on the way in) loses money against
+// simply holding — the DP must prefer holding. Live 2026-10-29: forced top-ups at €0.413-0.417
+// discharged at €0.417-0.426. Judged per bundle, not per slot pair: a charge is one whole-slot
+// quantum, so its energy can leave over a profitable and a marginally unprofitable slot that
+// only pay together. Each run of charge slots is matched FIFO (battery kWh, actionKwh) against
+// the discharges that follow it within 8 slots; the bundle must not lose beyond rounding.
+// Low start SoC and discharge allowed at every price probe the region where the top-up fired.
+// ─────────────────────────────────────────────────────────────────────────────
+
+log('## Invariant 74 — no-charge-discharge-churn\n');
+
+let inv74Probed = 0;
+
+const inv74 = ([settings, base, priceValues, maxChargePrice]) => {
+  const prices = makePriceSlots(priceValues, 0.25);
+  const eng = runCompute(settings, {
+    ...base, currentSoc: Math.min(base.currentSoc, 39), prices, maxChargePrice, minDischargePrice: 0,
+  });
+  const slots = eng._schedule?.slots ?? [];
+  const rte = settings.battery_efficiency, half = settings.cycle_cost_per_kwh / 2;
+  // A grid gain is a DP charge or (before 2026-10-29) a forced top-up on a preserve slot.
+  const gains = s => s.action === 'charge' || s.topupForced === true;
+  for (let i = 0; i < slots.length; i++) {
+    if (!gains(slots[i]) || (i > 0 && gains(slots[i - 1]))) continue;
+    let kwhIn = 0, cost = 0, j = i;
+    for (; j < slots.length && gains(slots[j]); j++) {
+      const k = slots[j].actionKwh ?? 0;
+      kwhIn += k; cost += k * (slots[j].price + half);
+    }
+    if (kwhIn <= 0) continue;
+    inv74Probed++;
+    let left = kwhIn, revenue = 0;
+    for (let u = j; u < Math.min(slots.length, j + 8) && left > 1e-9; u++) {
+      if (gains(slots[u])) break;
+      if (slots[u].action !== 'discharge') continue;
+      const k = Math.min(left, slots[u].actionKwh ?? 0);
+      revenue += k * (slots[u].price * rte - half);
+      left -= k;
+    }
+    const sold = kwhIn - left;
+    // Tolerance: €0.002/kWh plus two SoC grid steps (0.1% of capacity each) at the bundle's
+    // price — the DP's own rounding. An exact preserve/charge tie lands inside it (€0.0005 on
+    // 3.9 kWh); the live 2026-10-29 bundle lost €0.036, ~50× more.
+    const tol = 0.002 * sold + 2 * (base.capacityKwh / 1000) * slots[i].price;
+    if (sold > 1e-9 && revenue < cost * (sold / kwhIn) - tol) return false;
+  }
+  return true;
+};
+// Flat prices with small noise (the live 2026-10-29 night: €0.410-0.426) and a charge ceiling just
+// above them — where the forced top-up fired. Uniform €0.01-0.50 noise almost never builds that.
+const inv74Arb = fc.tuple(
+    settingsArb,
+    baseArb,
+    fc.double({ min: 0.10, max: 0.45, noNaN: true, noDefaultInfinity: true }) // price level
+      .chain(level => fc.array(
+        fc.double({ min: -0.015, max: 0.015, noNaN: true, noDefaultInfinity: true }).map(d => level + d),
+        { minLength: 12, maxLength: 40 })),
+    fc.double({ min: 0.46, max: 0.60, noNaN: true, noDefaultInfinity: true }) // maxChargePrice
+  );
+testInvariant('74:no-charge-discharge-churn', inv74Arb, inv74, RUNS_15MIN);
+if (inv74Probed === 0) {
+  totalFailed++;
+  failedInvariants.push({ name: '74:vacuous-no-charge-ever' });
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

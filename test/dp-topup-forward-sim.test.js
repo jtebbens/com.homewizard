@@ -1,10 +1,11 @@
 'use strict';
 
-// Topup forward-sim: the backward pass prices the lowSocGridTopUp heuristic
-// (preserve/standby at a cheap firing slot with SoC < 40% is valued as a forced
-// grid charge), so the forward pass must simulate the same SoC rise. Without it
-// the projected trajectory diverges from the valued path and from the runtime,
-// which really does charge (policy-engine lowSocGridTopUp → to_full).
+// Topup forward-sim. Until 2026-10-29 the backward pass valued preserve/standby at a cheap
+// sub-40% slot as a forced grid charge (lowSocGridTopUp mirror) and the forward pass simulated
+// that charge. Nothing outside the DP forced it any more (mappers follow the DP flag since
+// 1b25aea), and "do nothing" not existing on those slots made the DP charge and then discharge
+// at the same price (live 2026-10-29). The top-up is gone: these cases now assert that the DP
+// holds where a charge does not pay, and never carries topupForced.
 
 const assert = require('assert');
 const OptimizationEngine = require('../lib/optimization-engine');
@@ -30,8 +31,8 @@ const SETTINGS = { battery_efficiency: 0.90, min_soc: 0, max_soc: 100, cycle_cos
 // cheapest of the next 8h → topupFiringSlots[1] fires. Discharge is blocked
 // everywhere (minDischargePrice €0.20) and charging is not profitable on its own
 // (future prices €0.12, terminal value ~€0.09/kWh < €0.10 cost), so the DP's own
-// optimum at slot 1 is preserve — exactly the case where the runtime heuristic
-// overrides with a forced grid top-up.
+// optimum at slot 1 is preserve — exactly the case where the old top-up forced a
+// grid charge.
 function buildScenario(priceVals) {
   const base = new Date('2026-06-01T00:00:00+02:00').getTime();
   return priceVals.map((p, t) => ({ timestamp: new Date(base + t * H).toISOString(), price: p }));
@@ -51,19 +52,17 @@ function run({ soc = 20, maxChargePrice = 0.15, prices = buildScenario(priceVals
 
 // chargeSocDeltaG = 2000W × 1h / 5kWh = 40% per slot → 20% → 60% at the firing slot.
 
-test('firing slot below 40% SoC → forward pass simulates forced top-up', () => {
+test('cheap slot below 40% SoC where charging does not pay → DP holds, no forced top-up', () => {
   const slots = run();
-  assert.strictEqual(slots[1].topupForced, true,
-    `expected topupForced on slot 1, got ${slots[1].topupForced} (action=${slots[1].action})`);
-  assert.ok(slots[2].socProjected > slots[1].socProjected + 30,
-    `expected SoC to rise ~40% across the firing slot, got ${slots[1].socProjected}% → ${slots[2].socProjected}%`);
+  assert.strictEqual(slots[1].topupForced, false, 'topupForced must not be set');
+  assert.strictEqual(slots[1].action, 'preserve');
+  assert.strictEqual(slots[2].socProjected, slots[1].socProjected,
+    `expected flat SoC across the slot, got ${slots[1].socProjected}% → ${slots[2].socProjected}%`);
 });
 
-test('forced top-up reports actionKwh and keeps the preserve label', () => {
+test('held slot books no energy', () => {
   const slots = run();
-  assert.strictEqual(slots[1].action, 'preserve');
-  assert.ok(slots[1].actionKwh > 1.5 && slots[1].actionKwh <= 2.0,
-    `expected ~2 kWh charged, got ${slots[1].actionKwh}`);
+  assert.ok(slots[1].actionKwh == null, `expected no kWh on a held slot, got ${slots[1].actionKwh}`);
 });
 
 test('SoC ≥ 40% at the firing slot → no forced top-up', () => {

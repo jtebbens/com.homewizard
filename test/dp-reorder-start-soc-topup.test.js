@@ -51,9 +51,13 @@ function run({ reorderTrigger = true } = {}) {
 
 console.log('DP night reorder — trajectory starts at the real SoC\n');
 
-test('fixture precondition: night top-ups fire and the DP discharges in the morning', () => {
+// Since 2026-10-29 the DP no longer forces night top-ups; the night energy now comes from plain
+// DP charges, so "top-up" below reads as "grid gain" (charge or, before that date, topupForced).
+const gains = s => s.action === 'charge' || s.topupForced;
+
+test('fixture precondition: the DP gains energy at night and discharges in the morning', () => {
   const slots = run();
-  assert.ok(slots.slice(0, 42).some(s => s.topupForced), 'expected a forced top-up before 07:00');
+  assert.ok(slots.slice(0, 42).some(gains), 'expected a grid gain before 07:00');
   assert.ok(slots.slice(42, 49).some(s => s.action === 'discharge'), 'expected morning discharge');
 });
 
@@ -63,9 +67,10 @@ test('slot 0 projects the real SoC (0%), not the post-top-up budget', () => {
     `slot 0 socProjected ${slots[0].socProjected}% with real SoC ${DUMP.soc}%`);
 });
 
-test('no discharge before the first top-up: there is no energy to give', () => {
+test('no discharge before the first grid gain: there is no energy to give', () => {
   const slots = run();
-  const firstTopup = slots.findIndex(s => s.topupForced);
+  const firstTopup = slots.findIndex(gains);
+  assert.ok(firstTopup >= 0, 'no grid gain at all');
   const early = slots.slice(0, firstTopup).filter(s => s.action === 'discharge');
   assert.strictEqual(early.length, 0, `discharge at slots ${early.map(s => s.timestamp).join(',')}`);
 });

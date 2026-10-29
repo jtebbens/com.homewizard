@@ -13,7 +13,7 @@ The full run is **8 stages**, executed strictly in this order:
 | # | Stage | Location | What it produces / mutates |
 |---|-------|----------|----------------------------|
 | 1 | **Pre-compute deltas + reserve floor** | `_runBackwardDP` 636–724 | `chargeSocDeltaG`, `perSlotDischargeSocDeltaG[]`, `pvStrongCoverage`, `reserveFloorG[]`, `lastStrongPv` |
-| 2 | **Terminal value + topup precompute** | 726–796 | `dp[]` seeded with residual value (`terminalFactor`), `pvKwhFromT[]`, `topupFiringSlots[]` (cheapest-in-8h ∧ ≤ maxChargePrice ∧ repayable per `chargeUnrepayable`, the predicate shared with the charge repay gate) |
+| 2 | **Terminal value** | 726–796 | `dp[]` seeded with residual value (`terminalFactor`), `pvKwhFromT[]`. The forced low-SoC top-up (`topupFiringSlots[]`) was removed 2026-10-29: it overwrote preserve/standby with a forced grid charge on cheap sub-40% slots, so the DP could not hold and charged then discharged at the same price; nothing outside the DP forced it since `1b25aea`. A grid charge that pays is a plain DP charge. |
 | 3 | **Backward induction** | 804–974 | `policy[t][socG]` (best action per state); per-SoC flatten at 827–837 |
 | 4 | **eveningNeedKwh** | 976–990 | forward-pass safety-net input |
 | 5 | **Forward pass** | `compute` 224–370 | builds `slots[]` (action + socProjected) by tracing `policy[]`; applies runtime-mirror overrides (`pvStoreWins`, `pvTrickle`) |
@@ -60,7 +60,7 @@ always traces back here first. It is now surfaced live in `policy_last_run_debug
    the window and reverts the whole window if the re-simulated end SoC undershoots
    `dpEndTargetG`. The re-sim must use the *same SoC physics as the forward pass*: free PV charge
    only on `trickle` slots (and `pvStoreWins` preserve — strong coverage, so never inside the
-   window), plus the forced low-SoC top-up step on firing preserve slots. If the re-sim credits
+   window). (Until 2026-10-29 also the forced low-SoC top-up step; that top-up is gone.) If the re-sim credits
    *less* than the forward pass (the 06-26 burn: no trickle gain at all), the rollback false-fires
    and silently reverts correct reorders; if it credits *more* (pre-2026-07-16: any
    `pvCoverage > 0` slot gained, including standby/pvExportWins slots that really export), the
@@ -76,7 +76,7 @@ always traces back here first. It is now surfaced live in `policy_last_run_debug
    max-SoC clipping → higher end SoC) now reverts to the DP plan. Guarded by invariant 16e.
    The re-sim starts at the SoC the battery really has entering the window, never at the budget
    `windowStartSocG` (= `peakWindowSocG` under the arb gate, which already holds the in-window
-   top-ups): starting there and re-adding the top-ups counted them twice (live 2026-10-09: 0% real,
+   charges): starting there and re-adding the then-forced top-ups counted them twice (live 2026-10-09: 0% real,
    20.8% planned). An assigned discharge the real trajectory cannot serve reverts the window too.
    Guarded by `test/dp-reorder-start-soc-topup.test.js`.
 
@@ -112,7 +112,10 @@ always traces back here first. It is now surfaced live in `policy_last_run_debug
 `test/optimizer-properties.test.js` (run via `npm run test-unit`):
 - **20/21** — spread-band is monotone / never suppresses peak-slot discharge (band retired
   2026-07-04, no live caller; tests kept to guard the dead-but-present helper).
-- **22/25** — discharge-topup cycle never net-negative (25 = same guard holds at a raised ceiling).
+- **22/25** — with no forced top-up, a profitable discharge is taken and an unrepayable buy-back is
+  not (25 = same at a raised charge ceiling).
+- **31** — no forced top-up: in a no-PV, no-discharge world SoC rises only on 'charge' slots.
+- **74** — no charge→discharge churn below break-even within 2h (bundle, FIFO kWh; flat-price arb).
 - **24** — upwind-cloud triggers early grid charge.
 - Per CLAUDE.md: any new DP constraint (floor/cap/gate/reserve) needs a random-arb property test
   **and** ≥1 economic-dominance invariant — a hand-written scenario alone confirms the author's
