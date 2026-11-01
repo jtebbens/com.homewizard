@@ -139,7 +139,13 @@ class BatteryPolicyDriver extends Homey.Driver {
         await device.learningEngine.pause();
         await device.setCapabilityValue('auto_apply', false);
         await device.setCapabilityValue('presence_mode', '🏖️ Away');
-        await device._applyRecommendation(battery_mode, 100);
+        // Remember HW Slim laden (predictive) so "home" can put it back; only set when
+        // currently predictive, so a second away call (HW already moved) keeps the flag.
+        if (device.p1Device && device.p1Device.getCapabilityValue('battery_group_charge_mode') === 'predictive') {
+          await device.setStoreValue('away_restore_predictive', true);
+        }
+        // force: explicit user action must override HW Slim laden (predictive)
+        await device._applyRecommendation(battery_mode, 100, { force: true });
         device.log(`Away mode activated: learning paused, battery → ${battery_mode}`);
       });
 
@@ -150,6 +156,10 @@ class BatteryPolicyDriver extends Homey.Driver {
         await device.learningEngine.resume();
         await device.setCapabilityValue('auto_apply', true);
         await device.setCapabilityValue('presence_mode', '🏠 Home');
+        if (device.getStoreValue('away_restore_predictive')) {
+          await device.setStoreValue('away_restore_predictive', false);
+          await device._applyRecommendation('predictive', 100, { force: true });
+        }
         await device._runPolicyCheck();
         device.log('Home mode activated: learning resumed, policy running');
       });

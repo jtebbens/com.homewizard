@@ -75,6 +75,11 @@ NEW in v3.13.14: Intelligent battery management system that:
 
 ## 📝 Latest Updates (v3.15.63–v3.20.0)
 
+### Fixed: "Away" and "Home" flow cards now work with HomeWizard Smart charging
+
+* **The "Away mode on" card now actually switches the battery.** When the battery was on HomeWizard's own "Smart charging" (Slim laden), the card reported success but left the battery in that mode. It now overrides it, because you chose it explicitly.
+* **The "Home mode on" card puts the battery back on "Smart charging"** if it was on that mode when you left. Before, the batteries stayed on standby after you came home and you had to select Smart charging again at the P1 meter. If the battery was on another mode when you left, the policy decides as before.
+
 ### New: Energy Display (Cloud) — Temperature and Humidity
 
 * **The HomeWizard Energy Display can now be added as a device that shows its room temperature and humidity.** The local API of the display does not provide these values, so this device reads them from the HomeWizard cloud, the same way the existing Cloud P1 meter does. Add it via "Energy Display (Cloud)" and log in with your HomeWizard account; pick your home and the display is added. The display sends a new reading about every 5 minutes. Note that the cloud route is unofficial and needs internet. Light level and motion are not included yet.
