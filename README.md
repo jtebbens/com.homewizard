@@ -75,10 +75,9 @@ NEW in v3.13.14: Intelligent battery management system that:
 
 ## 📝 Latest Updates (v3.15.63–v3.20.0)
 
-### Fixed: "Away" and "Home" flow cards now work with HomeWizard Smart charging
+### Battery Policy: No More "Charge, Then Discharge Right Away" at Low Battery
 
-* **The "Away mode on" card now actually switches the battery.** When the battery was on HomeWizard's own "Smart charging" (Slim laden), the card reported success but left the battery in that mode. It now overrides it, because you chose it explicitly.
-* **The "Home mode on" card puts the battery back on "Smart charging"** if it was on that mode when you left. Before, the batteries stayed on standby after you came home and you had to select Smart charging again at the P1 meter. If the battery was on another mode when you left, the policy decides as before.
+* **The planner no longer buys grid power only to sell it back a quarter later.** Below 40% battery, on a cheap quarter, the planner treated "do nothing" as "must top up from the grid". So it charged at e.g. €0.413 and discharged the next quarter at €0.417. With ~73% round-trip efficiency plus battery wear, that loses money on every cycle (live 29 Oct: plans for 30 and 31 Oct showed this pattern several times). This forced top-up has been removed. The planner can now simply wait, and it only charges from the grid when the stored energy can be sold later for more than it cost (after efficiency loss and wear). On the 29 Oct plan this removed 11 forced top-ups and improved the planned result over the horizon by about €0.27. Expect the battery to stay empty more often on days without a high enough evening price: with charging at €0.41 the battery needs a later price of about €0.66 to break even.
 
 ### New: Energy Display (Cloud) — Temperature and Humidity
 
