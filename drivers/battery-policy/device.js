@@ -5899,6 +5899,14 @@ if (debug) this.log(
 
   async _setEvCharging(active) {
     const EV_TTL_MS = 8 * 60 * 60 * 1000;
+    // A charger that flaps (Opladen → Gestopt → Opladen) fires Started right after Stopped;
+    // honouring it would re-open the 8h discharge gate on a car that is no longer charging.
+    const EV_RESTART_DEBOUNCE_MS = 60 * 1000;
+    if (active && this._evStoppedAt && Date.now() - this._evStoppedAt < EV_RESTART_DEBOUNCE_MS) {
+      this.log('[EV] Started ignored — within 60s of Stopped (charger status flap)');
+      return;
+    }
+    this._evStoppedAt = active ? 0 : Date.now();
     if (active) {
       this._evChargingUntil = Date.now() + EV_TTL_MS;
       this.log(`[EV] Charging session started — discharge blocked until ${new Date(this._evChargingUntil).toISOString()}`);
