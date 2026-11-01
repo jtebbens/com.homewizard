@@ -1645,5 +1645,8 @@
   },
   "3.19.10": {
     "en": "Additional log lines to assist user reported issue on EV flow card"
+  },
+  "3.19.11": {
+    "en": "Bugfix away card battery policy, HW display added as cloud device. Only temperature and humidity are supported"
   }
 }
