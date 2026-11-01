@@ -1648,5 +1648,8 @@
   },
   "3.19.11": {
     "en": "Bugfix away card battery policy, HW display added as cloud device. Only temperature and humidity are supported"
+  },
+  "3.19.12": {
+    "en": "Away card fix"
   }
 }
