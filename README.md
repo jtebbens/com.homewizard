@@ -75,6 +75,10 @@ NEW in v3.13.14: Intelligent battery management system that:
 
 ## 📝 Latest Updates (v3.15.63–v3.20.0)
 
+### New: Energy Display (Cloud) — Temperature and Humidity
+
+* **The HomeWizard Energy Display can now be added as a device that shows its room temperature and humidity.** The local API of the display does not provide these values, so this device reads them from the HomeWizard cloud, the same way the existing Cloud P1 meter does. Add it via "Energy Display (Cloud)" and log in with your HomeWizard account; pick your home and the display is added. The display sends a new reading about every 5 minutes. Note that the cloud route is unofficial and needs internet. Light level and motion are not included yet.
+
 ### Battery Policy: "Battery Day After Tomorrow" Camera + Solar Forecast for Day+2 (v3.20.0)
 
 * **New camera image "Batterij Overmorgen" (day after tomorrow)**, next to "Batterij Vandaag" and "Batterij Morgen". It shows the plan for day+2: the forecast prices, the planned battery level (SoC) and the expected solar output. The chart title says "prijzen geschat" when the plan uses forecast prices because the day-ahead prices are not published yet. The "Morgen" chart shows the same label before ~14:00.
