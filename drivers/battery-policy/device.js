@@ -6954,7 +6954,12 @@ if (debug) this.log(
       const tomorrowSlots = slots.filter(s => dayKey(s.ts) === tomorrow);
       const day2Slots     = slots.filter(s => dayKey(s.ts) === day2);
 
-      this._chartToday    = { ...compact, slots: todaySlots };
+      // No slot from now on = the optimizer schedule is empty/expired; say so on the tile.
+      // Text only — never feeds the DP, socProjected or the mapper.
+      const _noFuture = !slots.some(s => s.ts >= Date.now());
+      const planningNote = _noFuture ? `Geen planning vanaf nu: ${this._optSkipReason ?? 'schema verlopen'}` : null;
+
+      this._chartToday    = { ...compact, slots: todaySlots, planningNote };
       this._chartTomorrow = { ...compact, slots: tomorrowSlots };
       this._chartDay2     = { ...compact, slots: day2Slots };
 
@@ -6962,18 +6967,29 @@ if (debug) this.log(
       // Each update() fires a Homey realtime event that can override another app's
       // camera view on the mobile client — avoid spurious updates.
       const hashSlots = slots => JSON.stringify(slots.map(s => `${s.ts}:${s.mode}:${s.price}`));
-      const hashToday    = hashSlots(todaySlots);
+      const hashToday    = hashSlots(todaySlots) + (planningNote || '');
       const hashTomorrow = hashSlots(tomorrowSlots);
       const hashDay2     = hashSlots(day2Slots);
 
       // Today image
       if (!this.planningImageToday) {
         this.planningImageToday = await this.homey.images.createImage();
+        // Never end this stream with zero bytes: Homey caches an empty response and hides the tile
+        // until the app restarts. Send a text tile with the reason instead.
+        const sendMessage = async (stream, reason, lines) => {
+          this.log(`[Chart] Today stream: ${reason} → message`);
+          try {
+            await ChartRenderer.streamMessageChart(stream, lines);
+          } catch (e) {
+            this.error('[Chart] Today message stream failed:', e.message);
+            if (!stream.destroyed) stream.end();
+          }
+        };
         this.planningImageToday.setStream(async (stream) => {
-          if (this._isPredictiveMode) { stream.end(); return; }
-          if (!this._chartToday || !this._chartToday.slots?.length) { stream.end(); return; }
+          if (this._isPredictiveMode) { await sendMessage(stream, 'predictive mode', ['Batterij Vandaag', 'Slim laden is actief', 'De batterij-planning staat uit']); return; }
+          if (!this._chartToday || !this._chartToday.slots?.length) { await sendMessage(stream, 'no slots', ['Batterij Vandaag', 'Planning nog niet beschikbaar', 'Wordt bijgewerkt bij de volgende berekening']); return; }
           let _h = 0; try { _h = require('v8').getHeapStatistics().used_heap_size / 1048576; } catch (_) {}
-          if (_h > 38) { this.log(`[MEM] Today chart stream skipped — heap ${_h.toFixed(1)} MB > 38 MB`); stream.end(); return; }
+          if (_h > 38) { this.log(`[MEM] Today chart stream skipped — heap ${_h.toFixed(1)} MB > 38 MB`); await sendMessage(stream, 'heap guard', ['Batterij Vandaag', 'Grafiek tijdelijk overgeslagen (geheugen)', 'Volgende update volgt']); return; }
           try {
             await ChartRenderer.streamPlanningChart(stream, this._chartToday);
           } catch (e) {
