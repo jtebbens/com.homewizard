@@ -2720,6 +2720,8 @@ if (debug) this.log(
       if ((this.optimizationEngine.isStale() || this._shouldForceReoptimize(currentSoc)) && inputs.tariff) {
         await this._recomputeOptimizer(inputs);
         this.homey.app.logMem?.('[BatteryPolicy] after-optimizer');
+      } else if (!inputs.tariff && this.optimizationEngine.isStale()) {
+        this._logOptimizerSkip('no tariff data in inputs');
       }
       inputs.optimizer = this.optimizationEngine;
       inputs.optimizerSlots = this.optimizationEngine._schedule?.slots ?? null;
@@ -3578,6 +3580,14 @@ if (debug) this.log(
     }
   }
 
+  // Diagnostic only. _recomputeOptimizer / the engine used to bail out silently, so a diag with an
+  // empty planning schedule could not show why. Logs once per reason change, not every policy run.
+  _logOptimizerSkip(reason, detail) {
+    if (this._optSkipReason === reason) return;
+    this._optSkipReason = reason;
+    this.log(`⚠️ Optimizer skipped: ${reason}${detail ? ` (${detail})` : ''} — planning schedule not updated`);
+  }
+
   async _recomputeOptimizer(inputs) {
     // Use 15-min prices unless price_resolution is set to '1h'
     const now = new Date();
@@ -3592,7 +3602,10 @@ if (debug) this.log(
       ? raw15min.filter(p => new Date(p.timestamp) >= slotBoundary15)
       : (inputs.tariff?.allPrices || inputs.tariff?.next24Hours)?.filter(p => new Date(p.timestamp) >= hourBoundary);
     const prices = rawPrices;
-    if (!prices || prices.length === 0) return;
+    if (!prices || prices.length === 0) {
+      this._logOptimizerSkip('no prices from now on', `15min=${inputs.tariff?.allPrices15min?.length ?? 'n/a'}, hourly=${(inputs.tariff?.allPrices || inputs.tariff?.next24Hours)?.length ?? 'n/a'}`);
+      return;
+    }
 
     // Slot duration in ms (15 min = 900_000, 1 hour = 3_600_000)
     const slotMs = (prices.length >= 2)
@@ -3601,7 +3614,10 @@ if (debug) this.log(
 
     const soc = inputs.battery?.stateOfCharge ?? 50;
     const capacityKwh = inputs.battery?.totalCapacityKwh;
-    if (!capacityKwh || capacityKwh <= 0) return;
+    if (!capacityKwh || capacityKwh <= 0) {
+      this._logOptimizerSkip('no battery capacity', `capacityKwh=${capacityKwh}`);
+      return;
+    }
 
     const maxChargePowerW    = inputs.battery?.maxChargePowerW    || 800;
     const maxDischargePowerW = inputs.battery?.maxDischargePowerW || 800;
@@ -4447,6 +4463,7 @@ if (debug) this.log(
     }
 
     const slotLabel = slotMs === 900_000 ? '15-min' : '1h';
+    this._optSkipReason = null;
     this.log(`🔮 Optimizer: recomputing schedule (${prices.length} × ${slotLabel} slots, SoC ${soc}%, ${capacityKwh}kWh, PV ${pvCapacityW}W peak, RTE ${learnedRte != null ? (learnedRte * 100).toFixed(0) + '%' : 'default'})`);
     const respectMinMax = inputs.settings?.respect_minmax !== false;
     let minDischargePrice = respectMinMax
@@ -4687,8 +4704,12 @@ if (debug) this.log(
     }
 
     this.homey.app.logMem?.('[BatteryPolicy] opt:before-dp');
+    const _schedAtBefore = this.optimizationEngine._schedule?.computedAt;
     this.optimizationEngine.compute(prices, soc, capacityKwh, maxChargePowerW, maxDischargePowerW, pvForecast, learnedRte, consumptionWPerSlot, minDischargePrice, consumptionMargin, effectivePvKwhTomorrow, adjustedTerminalPvKwh, _pvCloudFactor, refillConfidence, false, maxChargePrice);
     this.homey.app.logMem?.('[BatteryPolicy] opt:after-dp');
+    if (this.optimizationEngine._schedule?.computedAt === _schedAtBefore) {
+      this._logOptimizerSkip('engine refused horizon', `non-finite price among ${prices.length} slots`);
+    }
 
     // Emit the refill-reserve line now that the DP has placed (or rejected) the floor. Reports
     // what was applied, not what was intended — see the comment at _pendingReserveLog above.
