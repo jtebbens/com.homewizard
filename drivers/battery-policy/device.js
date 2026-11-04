@@ -4349,6 +4349,34 @@ if (debug) this.log(
 
     this.homey.app.logMem?.('[BatteryPolicy] opt:after-chartsync');
 
+    // PV hour → quarter shaping by sun elevation (WeatherForecaster.shapePvToQuarters). After the
+    // hourly sums (pvKwhTomorrow/terminalPvKwh count each entry as 1h) and the hourly chart sync,
+    // before every DP consumer (floors, compute(), shadow engines, buildPlanningSchedule).
+    // Hidden app setting `pv_quarter_shape`, default off: off = shadow log only.
+    if (Array.isArray(pvForecast) && pvForecast.length > 1) {
+      const _shaped = WeatherForecaster.shapePvToQuarters(pvForecast,
+        this.getSetting('weather_latitude'), this.getSetting('weather_longitude'), pvCapacityW || Infinity);
+      if (_shaped !== pvForecast) {
+        if (this.homey.settings.get('pv_quarter_shape') === true) {
+          pvForecast = _shaped;
+          this.log(`[PV-SHAPE] on n=${_shaped.length} quarters`);
+        } else {
+          const _idx = this.optimizationEngine._buildPvIndex(pvForecast);
+          const _nowMs = Date.now();
+          const _diffs = [];
+          for (const q of _shaped) {
+            const ms = new Date(q.timestamp).getTime();
+            if (ms < _nowMs - 900_000 || ms > _nowMs + 36 * 3600_000) continue;
+            const oldW = this.optimizationEngine._getPvForSlot(_idx, ms);
+            if (Math.abs(oldW - q.pvPowerW) > 50 && _diffs.length < 8) {
+              _diffs.push(`${q.timestamp.slice(11, 16)}Z ${oldW}→${q.pvPowerW}W`);
+            }
+          }
+          if (_diffs.length > 0) this.log(`[PV-SHAPE] shadow (off) old→shaped: ${_diffs.join(' | ')}`);
+        }
+      }
+    }
+
     // Learned round-trip efficiency from efficiencyEstimator
     let learnedRte = this.efficiencyEstimator?.getEfficiency() ?? null;
     if (learnedRte != null && (learnedRte < 0.50 || learnedRte > 0.97)) learnedRte = null;
@@ -4820,6 +4848,9 @@ if (debug) this.log(
           // keep one anchor timestamp per array so runs with a different horizon start can be aligned.
           pricesTs0: _ts(prices?.[0]?.timestamp),
           pvForecastTs0: _ts(pvForecast?.[0]?.timestamp),
+          // 60 (hourly) or 15 (pv_quarter_shape on) — replays must not assume 1h per entry.
+          pvForecastStepMin: pvForecast?.length > 1
+            ? Math.round((new Date(pvForecast[1].timestamp) - new Date(pvForecast[0].timestamp)) / 60_000) : null,
           prices: _r4((prices ?? []).map(p => p.price)),
           pvForecast: _r0((pvForecast ?? []).map(p => p.pvPowerW)),
           consumptionWPerSlot: _r0(consumptionWPerSlot),
