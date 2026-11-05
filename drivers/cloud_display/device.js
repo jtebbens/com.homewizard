@@ -55,7 +55,7 @@ class CloudDisplayDevice extends Device {
       if (!email || !password) throw new Error('Cloud credentials not configured');
 
       if (this.cloudAPI) this.cloudAPI.disconnect();
-      this.cloudAPI = new HomeWizardCloudAPI({ email, password });
+      this.cloudAPI = new HomeWizardCloudAPI({ email, password, watchdogMs: 20 * 60 * 1000 });
       this.setupCloudEventListeners();
 
       await this.cloudAPI.authenticate();

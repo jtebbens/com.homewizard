@@ -75,6 +75,10 @@ NEW in v3.13.14: Intelligent battery management system that:
 
 ## 📝 Latest Updates (v3.15.63–v3.20.0)
 
+### Fixed: Energy Display (Cloud) No Longer Reconnects Every Couple of Minutes
+
+* **The Energy Display (Cloud) device stopped dropping and rebuilding its cloud connection every ~2 minutes.** The display only sends an update about every 15 minutes, but the connection watchdog assumed a dead connection after 60 seconds of silence and forced a reconnect (flooding the log with `[WATCHDOG]` lines). The watchdog now waits 20 minutes for this device; the Cloud P1 keeps its 60 seconds.
+
 ### Fixed: "Away" and "Home" flow cards now work with HomeWizard Smart charging
 
 * **The "Away mode on" card now actually switches the battery.** When the battery was on HomeWizard's own "Smart charging" (Slim laden), the card reported success but left the battery in that mode. It now overrides it, because you chose it explicitly.
