@@ -95,6 +95,9 @@ always traces back here first. It is now surfaced live in `policy_last_run_debug
    price pressure when PV can refill from a given SoC; it's guarded (positive price, `pvKwhTomorrow ≥
    0.6×cap`, non-PV slot, next slot not PV-strong). Do NOT revert to the old `dp.fill(dpMax)` +
    `_betterSlotAhead` gate — caused overnight standby. Documented in `battery-policy.md`.
+   The shift branch charges the lift at the cheapest export among the credit slots
+   (`dp_flatten_refill_cost`, default on): storing that PV forgoes its export, so a refill is not free.
+   A level keeps its own value when the paid lift is worth less. Guarded by invariant 75.
 
 5. **`_runBackwardDP` runs TWICE per `compute()` — any instance state it writes needs a call-site
    guard.** Call site 1 (`253`) is the live pass and passes the full argument list including

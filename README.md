@@ -77,6 +77,7 @@ NEW in v3.13.14: Intelligent battery management system that:
 
 ### Fixed: Energy Display (Cloud) No Longer Reconnects Every Couple of Minutes
 
+* **The planner no longer sells stored power in the morning just because the sun will refill the battery.** Storing solar power means not exporting it, so a refill is not free. The planner ignored that cost once the cheap night hours had passed, and sold at a price too low to repay the refill. It now counts what the refill costs and keeps the energy for the evening when selling early would lose money.
 * **The Energy Display (Cloud) device stopped dropping and rebuilding its cloud connection every ~2 minutes.** The display only sends an update about every 15 minutes, but the connection watchdog assumed a dead connection after 60 seconds of silence and forced a reconnect (flooding the log with `[WATCHDOG]` lines). The watchdog now waits 20 minutes for this device; the Cloud P1 keeps its 60 seconds.
 
 ### Fixed: "Away" and "Home" flow cards now work with HomeWizard Smart charging

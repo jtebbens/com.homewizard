@@ -5300,6 +5300,56 @@ const inv73 = ([settings, earlyX, gapPrice, gapLen, peakX, tail, currentSoc]) =>
   return true;
 };
 testInvariant('73:charge-only-under-runtime-ceiling', inv73Arb, inv73);
+
+// ─────────────────────────────────────────────────────────────────────────────
+// INVARIANT 75 — no discharge that its own PV refill does not repay
+//
+// Saldering: a kWh stored from PV forgoes its export e, and a stored kWh earns p x rte. Selling
+// before the sun and refilling at e nets p x rte - e against keeping the stock for the peak, so
+// p x rte < e is a loss however much PV is coming, provided the peak can absorb the whole stock.
+// The flatten shift used to credit the refill for free (live 2026-11-06: EUR0.52 x 0.73 vs EUR0.40).
+// Shape: morning prices above peak x rte, so no round trip spans them and the arb gate lets the
+// flatten through; then strong PV at e; then a peak long enough to empty the battery.
+// ─────────────────────────────────────────────────────────────────────────────
+
+log('## Invariant 75 — no-discharge-below-refill-cost\n');
+
+let inv75Fired = 0;
+
+const inv75Arb = fc.tuple(
+  fc.double({ min: 0.68, max: 0.85, noNaN: true, noDefaultInfinity: true }), // rte
+  fc.double({ min: 0.25, max: 0.45, noNaN: true, noDefaultInfinity: true }), // e, price during PV
+  fc.double({ min: 0.15, max: 0.85, noNaN: true, noDefaultInfinity: true }), // peak, in (e/rte, e/rte^2)
+  fc.array(fc.double({ min: 0.15, max: 0.85, noNaN: true, noDefaultInfinity: true }),
+    { minLength: 2, maxLength: 5 }),                                         // morning, in (peak x rte, e/rte)
+  fc.double({ min: 30, max: 90, noNaN: true, noDefaultInfinity: true }),     // currentSoc
+);
+
+const inv75 = ([rte, e, peakX, morningX, currentSoc]) => {
+  const peak = (e / rte) * (1 + peakX * (1 / rte - 1));
+  const morning = morningX.map(x => peak * rte + x * (e / rte - peak * rte));
+  const values = morning.concat(Array(6).fill(e), Array(6).fill(peak));
+  const prices = makePriceSlots(values);
+  const pvW = morning.map(() => 0).concat(Array(6).fill(2500), Array(6).fill(0));
+  const eng = runCompute({
+    battery_efficiency: rte, min_soc: 0, max_soc: 100, cycle_cost_per_kwh: 0,
+    tariff_model: 'saldering', dp_flatten_arb_gate: true, dp_flatten_pv_shift: true,
+  }, {
+    capacityKwh: 2.688, maxChargeW: 800, maxDischargeW: 800, currentSoc,
+    prices, pvForecast: makePvForecast(prices, pvW),
+    consumptionW: morning.map(() => 400).concat(Array(6).fill(400), Array(6).fill(1000)),
+    minDischargePrice: 0, pvKwhTomorrow: 12, terminalPvKwhTomorrow: 0,
+  });
+  const slots = eng._schedule?.slots;
+  if (!slots?.length) return true;
+  if (eng._flattenDebug?.flatFiredSlots > 0) inv75Fired++;
+  for (let t = 0; t < morning.length; t++) {
+    if (slots[t].action === 'discharge') return false;
+  }
+  return true;
+};
+testInvariant('75:no-discharge-below-refill-cost', inv75Arb, inv75);
+console.log(`   inv75: flatten fired in ${inv75Fired} scenarios`);
 log(`Invariant 73: ceiling gate fired on ${inv73Fired} slots.\n`);
 if (inv73Fired === 0) {
   console.error('   ⚠ invariant 73 never reached its region — the assertion was vacuous');
