@@ -4008,12 +4008,6 @@ if (debug) this.log(
         ? Math.min(100, Math.max(todayAvgCloud, todayAvgCloudLow * 1.2))
         : todayAvgCloud;
       _pvBiasCloud = effectiveCloud;
-      // Set before any getTodayKt call this run: the 0.30/0.65 buckets stay fixed while the
-      // denominator model can switch.
-      if (this.weatherForecaster) {
-        this.weatherForecaster.clearSkyModel = this.getSetting('pv_clearsky_haurwitz') === true
-          ? 'haurwitz' : 'simple';
-      }
       const todayKt   = this.weatherForecaster?.getTodayKt() ?? null;
       const dailyBias = this.getSetting('pv_weathertype_bias') === false
         ? 1.0
@@ -4025,8 +4019,8 @@ if (debug) this.log(
       }
       _pvDailyBiasFactor = cappedDailyBias;
 
-      // Satellite exemption — KEPT OFF, THE REASONING DID NOT SURVIVE REVIEW. Do not switch this
-      // on without redoing the argument. It was built on "the sky is observed, so a weather-type
+      // Satellite exemption — REMOVED (setting `pv_sat_slots_skip_dailybias`), THE REASONING DID
+      // NOT SURVIVE REVIEW. It was built on "the sky is observed, so a weather-type
       // guess should not touch the slot", but dailyBias is not a cloud-amount correction: it is a
       // YIELD-FACTOR residual (learning-engine.js:1026 — clear days put more direct beam on tilted
       // panels than the slot's average yf assumes). The satellite measures IRRADIANCE and goes
@@ -4039,20 +4033,16 @@ if (debug) this.log(
       // h8 at 1250W, the roof did 1403W, the DP got 550W. Fixing that belongs in the classifier
       // (sat GHI as a kt substitute before kt exists), not here.
       //
-      // Left in place deliberately, default off, for the shadow line below — it measures how often
-      // and how hard the bucket disagrees with a fresh satellite reading, which is the input the
-      // classifier fix needs. See project_daily_bias_overcast_bucket_halves_blend_0817 §9.
-      const _satExempt = this.getSetting('pv_sat_slots_skip_dailybias') === true;
+      // The shadow line below stays: it measures how often and how hard the bucket disagrees with
+      // a fresh satellite reading, which is the input the classifier fix needs. See
+      // project_daily_bias_overcast_bucket_halves_blend_0817 §9.
       const _nowMs = Date.now();
       const _satFresh = s => BatteryPolicyDevice._satSlotIsFresh(s, _nowMs);
-      const _skip = s => _satExempt && _satFresh(s);
 
       if (!simplified) {
         // Legacy path: apply dailyBias to ALL slots (today + tomorrow).
         if (cappedDailyBias !== 1.0) {
-          pvForecast = pvForecast.map(s => (_skip(s)
-            ? s
-            : { ...s, pvPowerW: Math.round(s.pvPowerW * cappedDailyBias) }));
+          pvForecast = pvForecast.map(s => ({ ...s, pvPowerW: Math.round(s.pvPowerW * cappedDailyBias) }));
         }
       } else {
         // Simplified path: dailyBias only on tomorrow's slots (today handled by intradayRatio).
@@ -4060,25 +4050,23 @@ if (debug) this.log(
         if (cappedDailyBias !== 1.0) {
           pvForecast = pvForecast.map(s => {
             const slotDate = _amsDayKeyFormatter.format(new Date(s.timestamp));
-            if (slotDate === todayNL || _skip(s)) return s;
+            if (slotDate === todayNL) return s;
             return { ...s, pvPowerW: Math.round(s.pvPowerW * cappedDailyBias) };
           });
         }
       }
 
-      // Shadow: fires whether or not the exemption is switched on, so the size of the effect is
-      // readable before anyone flips the setting. `applied=false` means nothing changed this run.
+      // Shadow: reports what an exemption would have changed. Nothing is changed by this block.
       if (cappedDailyBias !== 1.0) {
         const _satSlots = pvForecast.filter(_satFresh);
         if (_satSlots.length > 0) {
           const _detail = _satSlots.slice(0, 4).map(s => {
             const h = new Date(s.timestamp).getUTCHours();
-            // Report both sides regardless of which one is live this run.
-            const kept = _satExempt ? s.pvPowerW : Math.round(s.pvPowerW / cappedDailyBias);
-            const cut  = _satExempt ? Math.round(s.pvPowerW * cappedDailyBias) : s.pvPowerW;
+            const kept = Math.round(s.pvPowerW / cappedDailyBias);
+            const cut  = s.pvPowerW;
             return `h${h} ${kept}→${cut}`;
           }).join(' ');
-          this.log(`[PV daily bias][SAT] factor=${cappedDailyBias.toFixed(3)} exempt=${_satSlots.length} slots (${_detail}) applied=${_satExempt}`);
+          this.log(`[PV daily bias][SAT] factor=${cappedDailyBias.toFixed(3)} exempt=${_satSlots.length} slots (${_detail})`);
         }
       }
       const cloudLabel = todayAvgCloud != null ? `, cloud=${todayAvgCloud.toFixed(0)}%` : '';
