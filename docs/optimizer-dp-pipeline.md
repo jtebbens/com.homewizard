@@ -98,6 +98,10 @@ always traces back here first. It is now surfaced live in `policy_last_run_debug
    The shift branch charges the lift at the cheapest export among the credit slots
    (`dp_flatten_refill_cost`, default on): storing that PV forgoes its export, so a refill is not free.
    A level keeps its own value when the paid lift is worth less. Guarded by invariant 75.
+   The shift is additive, not idempotent like the old clamp: an earlier firing slot of the same peak
+   window lifts only by the credit the later firing slot did not count yet (`flatAppliedFrom`/`flatAppliedG`),
+   otherwise the same PV stacks once per firing slot and 15-min slots plan less than hourly ones.
+   Guarded by invariant 40 and `test/dp-flatten-shift-no-stacking.test.js`.
 
 5. **`_runBackwardDP` runs TWICE per `compute()` — any instance state it writes needs a call-site
    guard.** Call site 1 (`253`) is the live pass and passes the full argument list including
