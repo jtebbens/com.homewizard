@@ -39,7 +39,10 @@ console.log('DP preserve-island pass — floor clamp never lifts SoC\n');
 
 test('no standby slot gains SoC after the island pass', () => {
   const slots = run();
-  assert.ok(slots.some((s) => s.actionSrc === 'I'), 'island pass did not fire — the scenario no longer reaches the bug');
+  // The island here was slot 16, a preserve slot with full PV coverage. Since the island pass
+  // skips PV slots (invariant 76) it no longer fires on this input; the clamp fix at the island
+  // pass stays in place, and the path must still never rise across a standby slot.
+  assert.ok(!slots.some((s) => s.actionSrc === 'I' && s.pvCoverage > 0), 'island pass relabelled a PV slot');
   for (let t = 0; t + 1 < slots.length; t++) {
     if (slots[t].action !== 'standby') continue;
     assert.ok(

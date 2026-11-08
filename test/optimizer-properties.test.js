@@ -2812,6 +2812,43 @@ testInvariant('33:standby-never-gains-soc',
   }
 );
 
+// ─── Invariant 76 — discharge-never-gains-soc ───────────────────────────────
+// The forward pass advances a discharge as max(reserveFloor[t], soc - drop). That clamp
+// would LIFT soc to the floor if a discharge were ever taken below it — the bug the island
+// pass had (f7ec59b0). The backward pass only offers discharge at socG > floor, so the
+// clamp can only limit the drop; this guards that coupling across all post-DP passes.
+log('## Invariant 76 — discharge-never-gains-soc\n');
+
+testInvariant('76:discharge-never-gains-soc',
+  fc.tuple(
+    settingsArb,
+    baseArb,
+    fc.array(fc.double({ min: 0.01, max: 0.50, noNaN: true, noDefaultInfinity: true }),
+             { minLength: 24, maxLength: 24 }),
+    fc.array(fc.integer({ min: 0, max: 2500 }), { minLength: 24, maxLength: 24 }),
+    fc.double({ min: 0, max: 0.40, noNaN: true, noDefaultInfinity: true }), // maxChargePrice
+    fc.double({ min: 0, max: 1, noNaN: true, noDefaultInfinity: true }),    // refillConfidence
+  ),
+  ([settings, base, priceValues, pvValues, maxChargePrice, refillConfidence]) => {
+    const prices = makePriceSlots(priceValues);
+    const pvForecast = makePvForecast(prices, pvValues);
+    const eng = runCompute(settings, {
+      ...base,
+      currentSoc: Math.min(base.currentSoc, settings.max_soc),
+      prices, pvForecast,
+      consumptionW: Array(24).fill(400),
+      pvKwhTomorrow: 2,
+      maxChargePrice, refillConfidence,
+    });
+    const slots = eng._schedule?.slots ?? [];
+    for (let t = 0; t + 1 < slots.length; t++) {
+      if (slots[t].action !== 'discharge') continue;
+      if (slots[t + 1].socProjected > slots[t].socProjected) return false;
+    }
+    return true;
+  }
+);
+
 // ─── Invariant 34 — KNOWN BUG: topup-guard ignores PV-headroom ──────────────
 // Fixed 2026-07-19 (memory: project_topup_guard_pv_headroom_conflict). The
 // reorder-block's lowSocGridTopUp break-even guard (optimization-engine.js
