@@ -172,7 +172,15 @@ test('_loadState re-derives currentBaseload, so a stale stored value does not su
     setTimeout, clearTimeout,
   });
   m.stateDir = '/nonexistent'; // samples come from the inline history, not from disk
-  m._loadState();
+  // Pin the clock to just after the fixture nights: _pruneHistory drops nights older than
+  // maxNightAgeDays, so on the real clock the 2026-08-01 night aged out and the test went red.
+  const realNow = Date.now;
+  Date.now = () => Date.parse('2026-08-04T12:00:00Z');
+  try {
+    m._loadState();
+  } finally {
+    Date.now = realNow;
+  }
   assert.strictEqual(m.currentBaseload, 260);
   assert.ok(m._saveTimer, 'must schedule a write, or the settings page keeps rendering the old value');
   clearTimeout(m._saveTimer);

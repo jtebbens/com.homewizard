@@ -11,9 +11,10 @@
 // Live instance 2026-07-31 08:45Z: dp[0]=0.6420 vs dp[32..1000]=1.3084 — €0.666 across 0.086 kWh
 // (€6.7/kWh) — DP planned charge at €0.2593/kWh while the round trip was worth −€0.059/kWh.
 //
-// dp_flatten_pv_shift replaces the clamp with a shift: PV lifts every level by the same amount,
-// so a level that PV cannot fully refill is worth what the level PV actually reaches is worth.
-// Above the old threshold the two are identical; below it the cliff becomes the real gradient.
+// The shift (once behind dp_flatten_pv_shift, now the only path) replaces that clamp: PV lifts
+// every level by the same amount, so a level that PV cannot fully refill is worth what the level
+// PV actually reaches is worth. Above the old threshold the two are identical; below it the cliff
+// becomes the real gradient. The clamp arm is gone, so these tests pin the default engine.
 
 const assert = require('assert');
 const OptimizationEngine = require('../lib/optimization-engine');
@@ -75,8 +76,8 @@ const PRICE  = [0.26, 0.20, 0.15, 0.15, 0.15, 0.20, 0.20, 0.20, 0.376, 0.376, 0.
 const prices    = PRICE.map((p, i) => ({ timestamp: new Date(T0 + i * H).toISOString(), price: p }));
 const pvForecast = PV_W.map((w, i) => ({ timestamp: new Date(T0 + i * H).toISOString(), pvPowerW: w }));
 
-function run(shiftOn) {
-  const eng = new OptimizationEngine({ ...SETTINGS, dp_flatten_pv_shift: shiftOn });
+function run() {
+  const eng = new OptimizationEngine(SETTINGS);
   eng.compute(prices, 0 /* SoC 0% */, CAP, POWER, POWER, pvForecast, 0.733, CONS_W,
     0 /* minDischargePrice */, 1.0 /* consumptionMargin */, 4.0 /* pvKwhTomorrow */,
     4.0 /* terminalPvKwh */, 1.0 /* pvCloudFactor */, 1.0 /* refillConfidence */,
@@ -84,48 +85,9 @@ function run(shiftOn) {
   return { slots: eng._schedule.slots, debug: eng._flattenDebug, schedule: eng._schedule };
 }
 
-// Grid kWh bought and battery kWh discharged over the whole plan. pvCoverage is the PV-funded
-// fraction of a charge slot, so the grid pays for the rest. netEur nets the whole round trip:
-// discharge revenue minus what the grid charge cost minus half-cycle wear on everything moved.
-function tally(slots) {
-  let gridKwh = 0, gridCost = 0, dischargeKwh = 0, revenue = 0, throughputKwh = 0;
-  for (const s of slots) {
-    if (s.action === 'charge') {
-      const kwh = (s.actionKwh ?? 0) * (1 - (s.pvCoverage ?? 0));
-      gridKwh  += kwh;
-      gridCost += kwh * s.price;
-      throughputKwh += s.actionKwh ?? 0;
-    } else if (s.action === 'discharge') {
-      dischargeKwh  += s.actionKwh ?? 0;
-      revenue       += s.price * (s.actionKwh ?? 0) * SETTINGS.battery_efficiency;
-      throughputKwh += s.actionKwh ?? 0;
-    }
-  }
-  const wear = SETTINGS.cycle_cost_per_kwh * 0.5 * throughputKwh;
-  return {
-    gridKwh, gridCost, dischargeKwh, revenue,
-    netEur: revenue - gridCost - wear,
-    endSoc: slots[slots.length - 1].socProjected,
-  };
-}
-
-// ── 1. Reproduction: the cliff makes the DP buy grid power above break-even ──
-test('cliff reproduces — flatten clamp makes the DP charge at €0.26 from an empty battery', () => {
-  const { slots, debug } = run(false);
-  assert.strictEqual(debug.flattenGateOpen, true,
-    'flatten gate must be open at slot 0, otherwise the scenario does not exercise the cliff');
-  assert.strictEqual(debug.chosenAction, 'charge',
-    `expected the DP to pick charge at slot 0, got ${debug.chosenAction} `
-    + `(vPreserve=${debug.vPreserve} vCharge=${debug.vCharge})`);
-  assert.strictEqual(slots[0].action, 'charge',
-    `expected the plan path to charge at slot 0, got ${slots[0].action}`);
-  assert.ok(debug.flatMaxCliffEur > 0.20,
-    `expected a large manufactured cliff, got €${debug.flatMaxCliffEur}`);
-});
-
-// ── 2. Fix: the shift removes the cliff, so the losing purchase disappears ───
-test('shift on → no grid charge at slot 0, cliff collapses', () => {
-  const { slots, debug } = run(true);
+// ── 1. The default engine has no cliff, so the losing purchase never appears ─
+test('default → no grid charge at slot 0, cliff collapses', () => {
+  const { slots, debug } = run();
   assert.strictEqual(debug.flattenGateOpen, true,
     'the gate must still open — the fix changes what the flatten writes, not when it fires');
   assert.notStrictEqual(debug.chosenAction, 'charge',
@@ -137,23 +99,17 @@ test('shift on → no grid charge at slot 0, cliff collapses', () => {
     `expected the cliff to collapse to roughly the real gradient, got €${debug.flatMaxCliffEur}`);
 });
 
-// ── 3. Economic dominance: the shift plan is worth more end to end ──────────
-// projectedProfit is not comparable across the two branches — the clamp inflates its own
-// value function, which is the defect. Compare what the plans physically earn instead.
-// Net, not grid spend alone: the clamp buys grid and then delivers that energy too, so a
-// bare "spends less" reads as a win when it is only a smaller round trip. Equal delivered
-// energy held in this scenario by coincidence and is not a property either branch owes.
-test('shift plan is not worse — same end SoC, strictly higher net value', () => {
-  const off = tally(run(false).slots);
-  const on  = tally(run(true).slots);
-
-  assert.ok(Math.abs(on.endSoc - off.endSoc) <= 1.0,
-    `plans must end at the same SoC to be comparable, got ${on.endSoc}% vs ${off.endSoc}%`);
-  assert.ok(on.netEur > off.netEur,
-    `expected the shift plan to be worth more, got €${on.netEur.toFixed(4)} vs `
-    + `€${off.netEur.toFixed(4)} (revenue €${on.revenue.toFixed(4)}/€${off.revenue.toFixed(4)}, `
-    + `grid €${on.gridCost.toFixed(4)}/€${off.gridCost.toFixed(4)}, `
-    + `discharged ${on.dischargeKwh.toFixed(3)}/${off.dischargeKwh.toFixed(3)} kWh)`);
+// ── 2. Economic dominance: no grid kWh bought above the round-trip break-even ─
+// The best price ahead is €0.376, so 0.376 × 0.733 − 0.075 = €0.2006/kWh is the most a stored
+// kWh can be bought for. Any grid charge above that loses money on the round trip.
+test('default plan buys no grid energy above the round-trip break-even', () => {
+  const breakEven = 0.376 * SETTINGS.battery_efficiency - SETTINGS.cycle_cost_per_kwh;
+  for (const s of run().slots) {
+    if (s.action !== 'charge') continue;
+    const gridKwh = (s.actionKwh ?? 0) * (1 - (s.pvCoverage ?? 0));
+    assert.ok(gridKwh < 1e-6 || s.price <= breakEven + 1e-9,
+      `grid charge of ${gridKwh.toFixed(3)} kWh at €${s.price} above break-even €${breakEven.toFixed(4)}`);
+  }
 });
 
 console.log(`\n${passed} passed, ${failed} failed\n`);

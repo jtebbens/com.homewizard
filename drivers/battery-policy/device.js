@@ -3790,9 +3790,8 @@ if (debug) this.log(
         // actually sitting on the slot.
         const satLog = [];
         let satCount = 0;
-        // Full-override leg: inside the fresh satellite window the nowcast takes the whole slot
-        // instead of half of it (see _blendOmScSlot). Read once — loop-invariant.
-        const satOverride = this.getSetting('pv_sat_full_override') === true;
+        // Full-override leg: in the running hour (lead 0) a fresh nowcast takes the whole slot
+        // instead of half of it (see _blendOmScSlot, _satOverrideRamp). Lead 1 keeps the blend.
         const satNowMs    = Date.now();
         const satIssueMs  = this.weatherForecaster?.getSatIssueMs?.() ?? null;
         // How far ahead the nowcast may still feed the DP. Beyond the running hour it scores worse
@@ -3847,7 +3846,7 @@ if (debug) this.log(
               // would have gone through, so this stays one implementation of the weighting.
               satLeadSkipped++;
               satLeadDropWh += BatteryPolicyDevice._blendOmScSlot({
-                omW: slot.pvPowerW, wOM, wSC, unbiased: unbiasedBlend, satW: satCapW, satActive: true, satOverride,
+                omW: slot.pvPowerW, wOM, wSC, unbiased: unbiasedBlend, satW: satCapW, satActive: true,
               }).blendedW - slot.pvPowerW;
             }
             // Third gate, next to age and lead: how broken the cloud field is. At lead >= 1 a
@@ -3857,14 +3856,16 @@ if (debug) this.log(
             if (satFresh && satInLead && satCapW != null && satTrust <= 0) satSstdSkipped++;
             const satW = (satFresh && satInLead && satTrust > 0) ? satCapW : null;
             if (satW != null) {
-              // Score both legs every run so the override stays measurable before the toggle
-              // flips, and after it. Two calls of a trivial function on a handful of slots.
+              // Score both legs every run so the override's effect stays measurable (ΔkWh in
+              // [SAT OVR]). Two calls of a trivial function on a handful of slots.
               const base  = { omW: slot.pvPowerW, wOM, wSC, unbiased: unbiasedBlend, satW, satActive: true };
               const rSat  = BatteryPolicyDevice._blendOmScSlot(base);
-              // satRamp interpolates the takeover instead of an all-or-nothing flip: the leg is
-              // allowed the whole slot on a uniform sky and hands the slot back as the spread grows.
-              const rOvr  = BatteryPolicyDevice._blendOmScSlot({ ...base, satOverride: true, satRamp: satTrust });
-              r = satOverride ? rOvr : rSat;
+              // Override only at lead 0: there the satellite beats Open-Meteo clearly, at lead 1 the
+              // two are level and the 50/50 blend scores best (SAT_DP_MAX_LEAD_H measurement).
+              // satTrust is always 1 at lead 0, so the ramp is the lead gate alone.
+              const rOvr  = BatteryPolicyDevice._blendOmScSlot({
+                ...base, satOverride: true, satRamp: BatteryPolicyDevice._satOverrideRamp(slot, satNowMs) });
+              r = rOvr;
               satDeltaWh += rOvr.blendedW - rSat.blendedW;
               satCount++;
               satLog.push(`h${new Date(slotMs).getUTCHours()} om=${slot.pvPowerW} sat=${satW}→${r.blendedW}W`
@@ -3896,11 +3897,11 @@ if (debug) this.log(
         }
         if (pvSource === 'satellite' && satLog.length > 0) {
           this.log(`[SAT blend] n=${satCount} ${satLog.join(' | ')}`);
-          // Override trace. Slots are hourly, so W sums straight to Wh. Δ is always the
-          // override leg minus the blend leg regardless of the toggle, and is bounded to the
-          // fresh satellite window — it is NOT a whole-horizon plan delta, and not euros.
+          // Override trace. Slots are hourly, so W sums straight to Wh. Δ is the override leg
+          // minus the blend leg, nonzero only at lead 0 — it is NOT a whole-horizon plan delta,
+          // and not euros.
           const ageMin = satIssueMs != null ? Math.round((satNowMs - satIssueMs) / 60_000) : null;
-          this.log(`[SAT OVR] mode=${satOverride ? 'active' : 'shadow'} n=${satCount}/${satWindowSlots} `
+          this.log(`[SAT OVR] n=${satCount}/${satWindowSlots} `
             + `ΔkWh=${(satDeltaWh / 1000).toFixed(2)} satAge=${ageMin}min stale=${satStaleSlots}`);
         }
 
@@ -5623,7 +5624,8 @@ if (debug) this.log(
   // fresh nowcast. The F4 boundary above ("sat may only occupy the SC half") rested on a claim F4
   // never scored — it tested sat ≤ SC, not sat ≤ OM. The 7-day head-to-head of 2026-08-17 tested
   // exactly that claim, against the roof in panel-W over 85 daylight hours: OM MAE 912 W vs sat
-  // 566 W, sat ahead in every bin of OM's own forecast. Default off; the caller owns the toggle.
+  // 566 W, sat ahead in every bin of OM's own forecast. Always on since the toggle was removed;
+  // the caller limits it to lead 0 through satRamp (see _satOverrideRamp).
   static _blendOmScSlot({ omW, scP50, scP10, wOM, wSC, unbiased, satW = null, satActive = false, satOverride = false, satRamp = 1 }) {
     const satUsed = satActive && typeof satW === 'number' && Number.isFinite(satW) && satW >= 0;
     // The p10 pessimism is a Solcast property (percentile spread); the satellite has none.
@@ -5728,6 +5730,22 @@ if (debug) this.log(
     if (!Number.isFinite(slotMs)) return false;
     const hourStart = Math.floor(nowMs / 3600_000) * 3600_000;
     return slotMs >= hourStart && slotMs <= hourStart + maxLeadH * 3600_000;
+  }
+
+  /**
+   * Strength of the satellite full override on this slot: 1 in the running hour (lead 0), 0 from
+   * lead 1 on, where the satellite and Open-Meteo score level and the 50/50 blend wins (see
+   * SAT_DP_MAX_LEAD_H). "Running hour" is the definition _satSstdTrust uses. Junk in → 0.
+   * @param {{timestamp?: string}} slot
+   * @param {number} nowMs
+   * @returns {0|1}
+   */
+  static _satOverrideRamp(slot, nowMs) {
+    if (!slot || !Number.isFinite(nowMs)) return 0;
+    const slotMs = Date.parse(slot.timestamp);
+    if (!Number.isFinite(slotMs)) return 0;
+    const hourStart = Math.floor(nowMs / 3600_000) * 3600_000;
+    return slotMs < hourStart + 3600_000 ? 1 : 0;
   }
 
   /**

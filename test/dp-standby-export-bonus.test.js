@@ -46,7 +46,7 @@ function run() {
   const mk = (h, price) => ({ timestamp: new Date(base + h * 3600e3).toISOString(), price });
   // t0/t1: PV just above load, still inside the discharge band. Price already above
   // min_discharge_price. t2..t4 strong PV refills the battery for free. t6 evening peak.
-  const prices = [mk(0, 0.345), mk(1, 0.352), mk(2, 0.30), mk(3, 0.28),
+  const prices = [mk(0, 0.45), mk(1, 0.352), mk(2, 0.30), mk(3, 0.28),
     mk(4, 0.29), mk(5, 0.35), mk(6, 0.721), mk(7, 0.30)];
   const cons = [1000, 1000, 300, 300, 300, 400, 500, 400];
   const pv   = [1100, 1150, 2600, 2900, 2900, 1200, 0, 0];

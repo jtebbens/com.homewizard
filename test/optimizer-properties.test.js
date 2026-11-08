@@ -2895,6 +2895,12 @@ testInvariant('34:topup-guard-respects-pv-headroom',
 //     window is PV-free so the SoC-trace € replay (scoreSocDelta) is exact grid.
 // With the gate ON the flatten is skipped (arb beats round-trip) → the gradient
 // survives → realized profit strictly beats the ungated (buggy) plan.
+//
+// 2026-11-08: the clamp is gone (dp_flatten_pv_shift made permanent). The shift keeps the
+// gradient on its own, so gate off and gate on now give the same plan and the old
+// "gate beats no-gate by €0.05" comparison had nothing left to compare against. It now
+// asserts the plan itself, for both gate values: charge in the cheap window, and realize
+// at least what the gated clamp plan did (−€0.7167; the buggy clamp plan was −€1.1347).
 // ─────────────────────────────────────────────────────────────────────────────
 
 log('## Scenario — flatten-arb-gate-restores-preevening-charge\n');
@@ -2944,19 +2950,21 @@ testInvariant('scenario:flatten-arb-gate-restores-preevening-charge',
       pvKwhTomorrow: 12, terminalPvKwhTomorrow: 12, maxChargePrice: 0.30,
     };
 
-    const engOff = runCompute({ ...settings, dp_flatten_arb_gate: false }, scenario);
-    const engOn  = runCompute({ ...settings, dp_flatten_arb_gate: true  }, scenario);
-    if (!engOff._schedule || !engOn._schedule) return false;
+    for (const gate of [false, true]) {
+      const eng = runCompute({ ...settings, dp_flatten_arb_gate: gate }, scenario);
+      if (!eng._schedule) return false;
 
-    // Sanity: the flatten gate must actually be open here (else the test proves nothing).
-    if (!engOff._flattenDebug?.flattenGateOpen) return false;
+      // Sanity: the flatten gate must actually be open here (else the test proves nothing).
+      if (!eng._flattenDebug?.flattenGateOpen) return false;
 
-    const profOff = realizedProfitFromTrace(engOff._schedule.slots, priceValues, 10, 0.9, 0.075);
-    const profOn  = realizedProfitFromTrace(engOn._schedule.slots,  priceValues, 10, 0.9, 0.075);
+      // The bug discharged in the cheap window (20 → 14 %); the plan must charge there.
+      const slots = eng._schedule.slots;
+      if (!(slots[3].socProjected > slots[0].socProjected)) return false;
 
-    // Gate must lift realized profit by a clear margin: ungated flatten leaves the
-    // battery holding charge it never deploys into the peak; gated discharges it.
-    return profOn > profOff + 0.05;
+      const prof = realizedProfitFromTrace(slots, priceValues, 10, 0.9, 0.075);
+      if (prof < -0.7167 - 1e-3) return false;
+    }
+    return true;
   },
   1
 );

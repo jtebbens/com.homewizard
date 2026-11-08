@@ -1,7 +1,8 @@
 'use strict';
 
 // Property suite for the satellite full-override leg of BatteryPolicyDevice._blendOmScSlot
-// (`pv_sat_full_override`, default OFF).
+// (once `pv_sat_full_override`; the toggle is gone, the device limits it to lead 0 — see
+// test/pv-sat-override-lead0.test.js).
 //
 // Background. Commit 21209df dropped the old `satellite_dp_active` mode — a full 0-2h override of
 // pvPowerW by satPanelW — on the stated ground that "F4 only supports sat replacing the Solcast
@@ -13,8 +14,8 @@
 //   1. with the flag on, the output is EXACTLY the satellite — no learned weight leaks through;
 //   2. with the flag off, or outside the fresh satellite window, nothing moves at all.
 //
-// Scope: this is an input-assembly change in device.js, not a DP constraint, and it ships
-// default-off — hence no invariant in optimizer-properties.test.js (revisit at switch-on).
+// Scope: this is an input-assembly change in device.js, not a DP constraint — hence no invariant
+// in optimizer-properties.test.js.
 // The freshness / lead-time / elevation gates live in the caller (device.js blend loop,
 // _satSlotIsFresh); this function only sees satActive + satW.
 
