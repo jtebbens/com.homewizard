@@ -3,6 +3,7 @@
 const Homey = require('homey');
 const fetchWithTimeout = require('../../includes/utils/fetchWithTimeout');
 const { appendDebugLogs } = require('../../lib/debug-logs');
+const { phaseImbalanceA } = require('../../lib/phase-imbalance');
 const BaseloadMonitor = require('../../includes/utils/baseloadMonitor');
 const http = require('http');
 
@@ -30,7 +31,7 @@ const PHASE_CAPS = [
   'measure_power.l2', 'measure_power.l3',
   'measure_voltage.l2', 'measure_voltage.l3',
   'measure_current.l2', 'measure_current.l3',
-  'net_load_phase2_pct', 'net_load_phase3_pct',
+  'net_load_phase2_pct', 'net_load_phase3_pct', 'phase_imbalance',
   'voltage_sag_l2', 'voltage_sag_l3',
   'voltage_swell_l2', 'voltage_swell_l3',
   'meter_power.consumed.t3', 'meter_power.produced.t3'
@@ -1123,6 +1124,11 @@ async _processGasDelta(data, tasks, settings, nowLocal) {
           tasks.push(updateCapability(this, 'net_load_phase3_pct', load3));
           this._handlePhaseOverload('l3', load3, homeyLang);
         }
+      }
+
+      const imbalance = phaseImbalanceA([data.active_current_l1_a, data.active_current_l2_a, data.active_current_l3_a]);
+      if (imbalance !== null && this._hasChanged('phase_imbalance', imbalance)) {
+        tasks.push(updateCapability(this, 'phase_imbalance', imbalance));
       }
     }
   }

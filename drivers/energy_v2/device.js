@@ -16,6 +16,7 @@ const fetchWithTimeout = require('../../includes/utils/fetchWithTimeout');
 const api = require('../../includes/v2/Api');
 const WebSocketManager = require('../../includes/v2/Ws');
 const wsDebug = require('../../includes/v2/wsDebug');
+const { phaseImbalanceA } = require('../../lib/phase-imbalance');
 const BaseloadMonitor = require('../../includes/utils/baseloadMonitor');
 
 // Shared HTTPS agent (module-level) — maxSockets begrensd om RSS te beperken bij meerdere devices
@@ -1883,6 +1884,9 @@ _measurementVoltageCurrent(m, tasks, now) {
   cap('measure_current.l1', m.current_l1_a);
   cap('measure_current.l2', m.current_l2_a);
   cap('measure_current.l3', m.current_l3_a);
+  // Only 3-phase meters report all three currents; 1-phase gets null and never gains the capability.
+  const imbalance = phaseImbalanceA([m.current_l1_a, m.current_l2_a, m.current_l3_a]);
+  if (imbalance !== null) cap('phase_imbalance', imbalance);
 }
 
 _measurementFullRefresh(m, tasks, now) {

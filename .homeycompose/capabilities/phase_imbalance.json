@@ -1,0 +1,26 @@
+{
+  "type": "number",
+  "title": {
+    "en": "Phase imbalance",
+    "nl": "Fase-onbalans",
+    "de": "Phasenungleichgewicht",
+    "fr": "Déséquilibre de phase",
+    "da": "Faseubalance"
+  },
+  "desc": {
+    "en": "Current difference between the most and least loaded phase",
+    "nl": "Stroomverschil tussen de zwaarst en de lichtst belaste fase",
+    "de": "Stromunterschied zwischen der am stärksten und am schwächsten belasteten Phase",
+    "fr": "Différence de courant entre la phase la plus et la moins chargée",
+    "da": "Strømforskel mellem den mest og mindst belastede fase"
+  },
+  "decimals": 1,
+  "getable": true,
+  "setable": false,
+  "uiComponent": "sensor",
+  "insights": true,
+  "units": {
+    "en": "A"
+  },
+  "icon": "assets/icon.svg"
+}
