@@ -75,6 +75,10 @@ NEW in v3.13.14: Intelligent battery management system that:
 
 ## 📝 Latest Updates (v3.15.63–v3.20.0)
 
+### New: Phase imbalance sensor for 3-phase P1 meters
+
+* **A new "Phase imbalance" value (in A) shows the current difference between your most and least loaded phase.** 0 A means all three phases are loaded evenly. A large, lasting difference usually means a single-phase load such as a 1-phase EV charger; short peaks (induction hob, EV start) are normal. It appears on the device page and in Insights, and is available in Flows. It only appears on 3-phase meters (P1 meter APIv1 and APIv2) and never on 1-phase connections. It ignores current direction, so import on one phase and export on another reads as a smaller difference.
+
 ### Fixed: Energy Display (Cloud) No Longer Reconnects Every Couple of Minutes
 
 * **The planner no longer sells stored power in the morning just because the sun will refill the battery.** Storing solar power means not exporting it, so a refill is not free. The planner ignored that cost once the cheap night hours had passed, and sold at a price too low to repay the refill. It now counts what the refill costs and keeps the energy for the evening when selling early would lose money.

@@ -9852,11 +9852,11 @@
         "da": "Faseubalance"
       },
       "desc": {
-        "en": "Current difference between the most and least loaded phase",
-        "nl": "Stroomverschil tussen de zwaarst en de lichtst belaste fase",
-        "de": "Stromunterschied zwischen der am stärksten und am schwächsten belasteten Phase",
-        "fr": "Différence de courant entre la phase la plus et la moins chargée",
-        "da": "Strømforskel mellem den mest og mindst belastede fase"
+        "en": "Current difference between the most and least loaded phase. 0 A = evenly loaded; short peaks (induction hob, EV charger) are normal",
+        "nl": "Stroomverschil tussen de zwaarst en de lichtst belaste fase. 0 A = gelijk verdeeld; korte pieken (inductiekookplaat, EV-lader) zijn normaal",
+        "de": "Stromunterschied zwischen der am stärksten und am schwächsten belasteten Phase. 0 A = gleichmäßig verteilt; kurze Spitzen (Induktionskochfeld, E-Auto-Ladegerät) sind normal",
+        "fr": "Différence de courant entre la phase la plus et la moins chargée. 0 A = répartition égale ; de brefs pics (plaque à induction, borne de recharge) sont normaux",
+        "da": "Strømforskel mellem den mest og mindst belastede fase. 0 A = jævnt fordelt; korte spidser (induktionskogeplade, elbilslader) er normale"
       },
       "decimals": 1,
       "getable": true,
