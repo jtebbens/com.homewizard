@@ -166,6 +166,7 @@ async function applyMeasurementCapabilities(device, m) {
       'measure_power.l1': m.power_l1_w,
       'measure_power.l2': m.power_l2_w,
       'measure_power.l3': m.power_l3_w,
+      'measure_power.average_power_15m_w': m.average_power_15m_w,
     };
     
     // Medium-frequency capabilities: update every 10 seconds.
@@ -189,7 +190,6 @@ async function applyMeasurementCapabilities(device, m) {
       'meter_power.consumed.t4': m.energy_import_t4_kwh,
       'meter_power.produced.t4': m.energy_export_t4_kwh,
       'measure_power.montly_power_peak': m.monthly_power_peak_w,
-      'measure_power.average_power_15m_w': m.average_power_15m_w,
     };
     
     // Very low-frequency capabilities: update every 60 seconds
