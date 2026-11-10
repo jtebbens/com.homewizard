@@ -1651,5 +1651,14 @@
   },
   "3.19.12": {
     "en": "Away card fix"
+  },
+  "3.20.0": {
+    "en": "Several bug fixes battery policy, user request on interval update for 15min value from P1 in Belgium"
+  },
+  "3.20.1": {
+    "en": "Force nvm 24 as base version"
+  },
+  "3.20.2": {
+    "en": "Force nvm 24"
   }
 }
