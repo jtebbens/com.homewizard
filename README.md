@@ -75,6 +75,26 @@ NEW in v3.13.14: Intelligent battery management system that:
 
 ## 📝 Latest Updates (v3.15.63–v3.20.0)
 
+### Battery Policy: Planner Fixes (v3.20.0)
+
+* **The battery no longer stores solar power when exporting it pays more.** On a planned discharge slot with 600 W or more of solar surplus, the battery banked the surplus without checking the export price, even when the planner had already decided that selling was worth more. It now follows that decision.
+* **Fixed a planned "discharge" slot that actually charged the battery.** When a single idle slot sat between two discharge slots and the sun was covering the house, the planner relabelled it as discharge while the battery level kept rising. Slots with solar charging are now left alone.
+* **Fixed the same solar power being counted more than once when the planner decides whether to wait for the sun.** With 15-minute prices this made the planner too cautious about discharging; the effect is now the same as with hourly prices.
+* **Solar forecast: the sun position is now taken at the middle of the hour.** The weather model reports the average of the preceding hour, but the sun position was taken at the end of it. Afternoon production was under-estimated and the last hour before sunset was forecast as zero.
+* **The two experimental settings "flatten PV shift" and "satellite full override" are now always on** and no longer appear as settings.
+
+### Fixed: EV Charger Flapping Reopens the Discharge Hold
+
+* **A charger status flap (Charging → Stopped → Charging within a minute) no longer re-opens the 8-hour discharge hold** for a car that is no longer charging. A Start within 60 seconds of a Stop is ignored.
+
+### Fixed: "Batterij Vandaag" Camera Tile Disappearing
+
+* **The tile no longer vanishes until an app restart.** Homey hides a camera tile when it receives an empty image. When there is no plan, the tile now shows a text with the reason instead ("Geen planning vanaf nu: …").
+
+### Fixed: "Average Power (15 min)" Now Updates With Every Measurement
+
+* **The 15-minute average power of the HomeWizard Energy (v2 API) devices now refreshes with every measurement** instead of once a minute.
+
 ### New: Phase imbalance sensor for 3-phase P1 meters
 
 * **A new "Phase imbalance" value (in A) shows the current difference between your most and least loaded phase.** 0 A means all three phases are loaded evenly. A large, lasting difference usually means a single-phase load such as a 1-phase EV charger; short peaks (induction hob, EV start) are normal. It appears on the device page and in Insights, and is available in Flows. It only appears on 3-phase meters (P1 meter APIv1 and APIv2) and never on 1-phase connections. It ignores current direction, so import on one phase and export on another reads as a smaller difference.
