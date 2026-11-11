@@ -1663,5 +1663,8 @@
   },
   "3.20.3": {
     "en": "15min bug fix belgium, user reported still not updating quicker."
+  },
+  "3.20.4": {
+    "en": "mDNS repair fix when from static back to mDNS mode"
   }
 }
