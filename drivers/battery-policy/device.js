@@ -13,6 +13,7 @@ const { houseLoadW } = require('../../lib/curtailment');
 const ChartRenderer = require('../../lib/chart-renderer');
 const { sanitizeSoc, createState } = require('../../lib/soc-glitch-guard');
 const userdataStore = require('../../lib/userdata-store');
+const { estimateYearly } = require('../../lib/expansion-estimate');
 const { mergeSocPlan } = require('../../lib/soc-plan');
 const hindcast = require('../../lib/model-hindcast');
 const { computeDailyProfit } = require('../../lib/daily-profit');
@@ -45,6 +46,8 @@ const MODE_HISTORY_DIR       = '/userdata';
 const PV_PREDICTIONS_FILE    = 'pv-predictions-recent';
 // The weak-PV shadow ring, same move — see _appendWeakPvShadowRow.
 const WEAKPV_SHADOW_FILE     = 'weakpv-shadow';
+// Uitbreiding tab: daily €/day per battery scenario, up to 400 days.
+const EXPANSION_HISTORY_FILE = 'expansion-history';
 // Planned-SoC snapshot (policy_soc_plan, 48 kB) and the near-floor chatter catch ring (38 kB):
 // same move. The settings page fetches soc-plan.json itself; nothing reads the catch ring but the app.
 const SOC_PLAN_FILE          = 'soc-plan';
@@ -5095,18 +5098,30 @@ if (debug) this.log(
           scenarios = this._expansionCache.scenarios;
         } else {
           scenarios = [];
+          // Two what-if engines: current tariff and post-2027 (export at the bare market price).
+          // Wear cost 0 in both: the DP waives wear only when tomorrow's PV ≥ 1.5× capacity, so with
+          // wear on, a bigger pack lost the waiver a smaller one kept and scored lower (14/29 dumps,
+          // 11-11). The tab reports value excluding wear instead.
+          const expEngine     = new OptimizationEngine({ ...this.getSettings(), cycle_cost_per_kwh: 0 });
+          const expEngine2027 = new OptimizationEngine({ ...this.getSettings(), cycle_cost_per_kwh: 0, tariff_model: 'asymmetric_2027' });
+          // The DP value spans the whole price horizon (12–60 h), not a day.
+          const perDayFactor = 24 / (prices.length * slotH);
           for (let n = 1; n <= 4; n++) {
             const kwh    = +(n * KWH_PER_UNIT).toFixed(3);
+            // Each unit charges at its own 800 W; discharge stays at the installation's cap
+            // (800 W plug lock, or what the user configured) — it does not add up per unit.
             const powerW = n * W_PER_UNIT;
+            const dischargeW = Math.min(powerW, maxDischargePowerW);
 
-            const result = this.optimizationEngine.computeExpectedProfit(
-              prices, soc, kwh, powerW, powerW,
-              pvForecast, learnedRte, consumptionWPerSlot, minDischargePrice, consumptionMargin, pvKwhTomorrow
-            );
+            const args = [prices, soc, kwh, powerW, dischargeW,
+              pvForecast, learnedRte, consumptionWPerSlot, minDischargePrice, consumptionMargin, pvKwhTomorrow];
+            const result     = expEngine.computeExpectedProfit(...args);
+            const result2027 = expEngine2027.computeExpectedProfit(...args);
             // profitFromEmpty, not profit: the raw DP value credits the charge already in
             // the battery at t=0, which scales with pack size and so inflates every larger
             // scenario in this comparison.
-            const profit = +result.profitFromEmpty.toFixed(4);
+            const profit     = +(result.profitFromEmpty * perDayFactor).toFixed(4);
+            const profit2027 = +(result2027.profitFromEmpty * perDayFactor).toFixed(4);
             const selfSufficiencyPct = result.selfSufficiencyPct;
 
             // Power bottleneck: slots where house consumption exceeds battery discharge power,
@@ -5119,7 +5134,7 @@ if (debug) this.log(
                 if (dischargeSlots[t]?.action !== 'discharge') continue;
                 const consumption = consumptionWPerSlot[t];
                 if (consumption == null) continue;
-                const shortfall = Math.max(0, consumption - powerW);
+                const shortfall = Math.max(0, consumption - dischargeW);
                 if (shortfall > 0) {
                   shortfallSlots++;
                   shortfallKwh += shortfall * slotH / 1000;
@@ -5127,64 +5142,53 @@ if (debug) this.log(
               }
             }
 
-            scenarios.push({ units: n, kwh, powerW, profit, selfSufficiencyPct,
+            scenarios.push({ units: n, kwh, powerW, dischargeW, profit, profit2027, selfSufficiencyPct,
               shortfallSlots, shortfallKwh: +shortfallKwh.toFixed(3) });
           }
           this._expansionCache = { key: expansionKey, scenarios };
         }
 
-        // Rolling daily profit history — one entry per day, max 30 days.
-        // Used by the frontend to compute a seasonally-averaged payback period.
-        // Also stores actual self-sufficiency, updated on every policy run.
+        // Daily value history — one entry per day (last run of the day wins), up to 400 days, in
+        // /userdata (it outgrew the settings blob). p<n> = €/day current tariff, q<n> = post-2027.
+        // The old settings key held horizon values, not €/day: dropped, not migrated.
         const today = new Date().toLocaleString('en-CA', { timeZone: 'Europe/Amsterdam' }).slice(0, 10);
-        let hist = this.homey.settings.get('expansion_profit_history') || { entries: [] };
-        if (!Array.isArray(hist.entries)) hist.entries = [];
+        let hist = this._expansionHistory ?? userdataStore.readJson(EXPANSION_HISTORY_FILE);
+        if (!hist || !Array.isArray(hist.entries)) hist = { entries: [] };
+        if (this.homey.settings.get('expansion_profit_history') != null) this.homey.settings.unset('expansion_profit_history');
         const lastEntry = hist.entries[hist.entries.length - 1];
         let todayEntry;
         if (!lastEntry || lastEntry.date !== today) {
           todayEntry = { date: today };
           hist.entries.push(todayEntry);
-          if (hist.entries.length > 30) hist.entries = hist.entries.slice(-30);
+          if (hist.entries.length > 400) hist.entries = hist.entries.slice(-400);
         } else {
           todayEntry = lastEntry;
         }
-        for (const s of scenarios) todayEntry[`p${s.units}`] = s.profit;
+        for (const s of scenarios) {
+          todayEntry[`p${s.units}`] = s.profit;
+          todayEntry[`q${s.units}`] = s.profit2027;
+        }
         const todayActualSelfSufficiencyPct = this._todayConsumptionKwh > 0.01
           ? Math.max(0, Math.min(100, Math.round((1 - this._todayGridImportKwh / this._todayConsumptionKwh) * 100)))
           : null;
         if (todayActualSelfSufficiencyPct !== null) todayEntry.actualSelfSufficiencyPct = todayActualSelfSufficiencyPct;
 
-        this._queueSettingsPersist('expansion_profit_history', hist);
+        this._expansionHistory = hist;
+        userdataStore.writeJson(EXPANSION_HISTORY_FILE, hist);
 
-        // Augment scenarios with avgProfit + seasonally-corrected avgProfit.
-        // Seasonal correction: normalize each day's profit by its monthly irradiance
-        // factor (NL average, PVGIS kWh/m²/day) so that summer days don't inflate
-        // the annual estimate. Result is a year-round daily average.
-        const NL_IRRADIANCE = [0.62, 1.16, 2.28, 3.62, 4.71, 5.02, 4.92, 4.23, 2.84, 1.56, 0.67, 0.44];
-        const NL_ANNUAL_AVG = NL_IRRADIANCE.reduce((a, b) => a + b, 0) / 12; // ~2.67
-
+        // Yearly value per scenario: measured months averaged, unmeasured months filled from NL
+        // irradiance (lib/expansion-estimate.js). The UI takes deltas between scenarios.
         const historyDays = hist.entries.length;
+        let monthsMeasured = 0, isIndication = true;
         for (const s of scenarios) {
           const vals = hist.entries.map(e => e[`p${s.units}`]).filter(v => v != null);
           s.avgProfit = vals.length ? +(vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(4) : null;
-
-          // Seasonal correction: weight each day's profit by (annual_avg / month_irradiance)
-          // so high-irradiance months are scaled down to the annual baseline.
-          if (hist.entries.length >= 3) {
-            let weightedSum = 0, weightSum = 0;
-            for (const e of hist.entries) {
-              const profit = e[`p${s.units}`];
-              if (profit == null) continue;
-              const month = new Date(e.date).getMonth(); // 0-based
-              const irr   = NL_IRRADIANCE[month] || NL_ANNUAL_AVG;
-              const weight = NL_ANNUAL_AVG / irr; // <1 in summer, >1 in winter
-              weightedSum += profit * weight;
-              weightSum   += weight;
-            }
-            s.seasonalAvgProfit = weightSum > 0 ? +(weightedSum / weightSum).toFixed(4) : null;
-          } else {
-            s.seasonalAvgProfit = null; // too few days for meaningful correction
-          }
+          const y  = estimateYearly(hist.entries, `p${s.units}`);
+          const y2 = estimateYearly(hist.entries, `q${s.units}`);
+          s.yearly     = y.yearly;
+          s.yearly2027 = y2.yearly;
+          monthsMeasured = y.monthsMeasured;
+          isIndication   = y.isIndication;
         }
 
         const currentUnits = Math.max(1, Math.min(4, Math.round(capacityKwh / KWH_PER_UNIT)));
@@ -5195,6 +5199,8 @@ if (debug) this.log(
           currentKwh:   capacityKwh,
           currentPowerW: maxChargePowerW,
           historyDays,
+          monthsMeasured,
+          isIndication,
           scenarios,
           todayActualSelfSufficiencyPct,
           todayGridImportKwh:    +this._todayGridImportKwh.toFixed(3),
@@ -6180,7 +6186,7 @@ if (debug) this.log(
     const batteryAvgCost = this._costAvg ?? (await this.getStoreValue('battery_avg_cost') || 0);
     const batteryEnergyKwh = this._costEnergy ?? (await this.getStoreValue('battery_energy_kwh') || 0);
 
-    const batteryEfficiency = Math.min(Math.max(this.efficiencyEstimator.getEfficiency() || 0.75, 0.5), 1.0);
+    const batteryEfficiency = this._batteryEfficiency();
 
     // Break-even prijs (€/kWh)
     const breakEven = batteryAvgCost > 0
@@ -7342,6 +7348,10 @@ if (debug) this.log(
     if (bucket) bucket.soc = soc;
   }
 
+  _batteryEfficiency() {
+    return Math.min(Math.max(this.efficiencyEstimator?.getEfficiency() || 0.75, 0.5), 1.0);
+  }
+
   async _updateBatteryCostModel({ batteryPower, gridPower, pvState, soc }) {
     const intervalSeconds = 15; // polling interval is 15s (every 20th call = 5 min log)
     const deltaKwh = (batteryPower / 1000) * (intervalSeconds / 3600);
@@ -7462,7 +7472,9 @@ if (debug) this.log(
       const dischargeKwh = Math.abs(deltaKwh);
       const dischargePrice = this.tariffManager.getCurrentTariff(gridPower).currentPrice;
       this._cycleRevenue       = (this._cycleRevenue       || 0) + dischargeKwh * dischargePrice;
-      this._cycleCost          = (this._cycleCost          || 0) + dischargeKwh * (this._costAvg || 0);
+      // A discharged kWh took 1/RTE charged kWh (same rule as breakEven); booking it at avgCost
+      // alone dropped the loss — the pool kept it and the SoC<=3% reset wiped it unbooked.
+      this._cycleCost          = (this._cycleCost          || 0) + dischargeKwh * (this._costAvg || 0) / this._batteryEfficiency();
       this._cycleKwhDischarged = (this._cycleKwhDischarged || 0) + dischargeKwh;
 
       this._costEnergy = Math.max(0, this._costEnergy + deltaKwh);

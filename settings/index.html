@@ -3639,25 +3639,29 @@
       }
 
       // Build grid: one card per scenario
-      const currentProfit          = scenarios.find(s => s.units === currentUnits)?.profit ?? 0;
-      const currentAvgProfit       = scenarios.find(s => s.units === currentUnits)?.avgProfit ?? currentProfit;
-      const currentSeasonalProfit  = scenarios.find(s => s.units === currentUnits)?.seasonalAvgProfit ?? null;
+      // Yearly values come from the backend (lib/expansion-estimate.js): measured months averaged,
+      // the rest filled from irradiance. Extra = scenario minus the current setup, per tariff.
+      const currentScenario = scenarios.find(s => s.units === currentUnits) ?? {};
+      const estimateNote = (analysis.isIndication
+        ? Homey.__('settings.indication_months_note').replace('{m}', analysis.monthsMeasured ?? 0)
+        : Homey.__('settings.measured_year_note'))
+        + ` · ${Homey.__('settings.based_on_prefix')} ${historyDays ?? 1} ${(historyDays ?? 1) === 1 ? Homey.__('settings.day_singular') : Homey.__('settings.day_plural')}`
+        + ` · ${Homey.__('settings.excl_wear_note')}`;
 
       grid.innerHTML = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;">` +
         scenarios.map(s => {
           const isCurrent  = s.units === currentUnits;
           const extraBatt  = s.units - currentUnits;
 
-          // Prefer seasonally-corrected profit for payback; fall back to raw avg
-          const useSeasonalBase = currentSeasonalProfit != null && s.seasonalAvgProfit != null;
-          const seasonalDelta = useSeasonalBase
-            ? s.seasonalAvgProfit - currentSeasonalProfit
-            : (s.avgProfit ?? s.profit) - currentAvgProfit;
-          const yearly     = seasonalDelta * 365;
-          const payback    = extraBatt > 0 && yearly > 0.001
-            ? (extraBatt * investment / yearly).toFixed(1) + ' ' + Homey.__('settings.payback_years_suffix')
-            : null;
-          const paybackBasis = useSeasonalBase ? Homey.__('settings.seasonal_corrected') : Homey.__('settings.yearly_average');
+          const extraLine = (label, yearlyS, yearlyCur) => {
+            if (yearlyS == null || yearlyCur == null) return '';
+            const yearly  = yearlyS - yearlyCur;
+            const payback = yearly > 0.001
+              ? (extraBatt * investment / yearly).toFixed(1) + ' ' + Homey.__('settings.payback_years_suffix')
+              : '—';
+            return `<div style="font-size:11px;color:var(--dim);margin-top:4px;">${label}: ${fmtD(yearly)}${Homey.__('settings.per_year_extra_suffix')}</div>
+              <div style="font-size:11px;color:#e5c07b;">${Homey.__('settings.payback_extra_battery_label')} ${payback}</div>`;
+          };
 
           const border = isCurrent
             ? 'border:2px solid #7ecb7e;'
@@ -3669,7 +3673,7 @@
               ${s.units} ${s.units === 1 ? Homey.__('settings.battery_singular') : Homey.__('settings.battery_plural')}${isCurrent ? ' ★' : ''}
             </div>
             <div style="font-size:11px;color:var(--dim);margin-bottom:10px;">
-              ${s.kwh} kWh · ${s.powerW}W
+              ${s.kwh} kWh · ↑${s.powerW}W ↓${s.dischargeW ?? s.powerW}W
             </div>
             ${(() => {
               // Headline = self-sufficiency. It is the one figure the scenario forward pass
@@ -3694,9 +3698,9 @@
                    : `<div style="font-size:11px;color:var(--dim);margin-top:2px;">${Homey.__('settings.actual_no_cycles_yet')}</div>`
                  }`
               : extraBatt > 0
-                ? `<div style="font-size:11px;color:var(--dim);">${fmtD(yearly)}${Homey.__('settings.per_year_extra_suffix')} (${paybackBasis})</div>
-                   ${payback ? `<div style="font-size:11px;color:#e5c07b;margin-top:6px;">${Homey.__('settings.payback_extra_battery_label')} ${payback}</div>
-                   <div style="font-size:10px;color:var(--dim);margin-top:2px;">${Homey.__('settings.rough_indication_note')} · ${paybackBasis} · ${Homey.__('settings.based_on_prefix')} ${historyDays ?? 1} ${(historyDays ?? 1) === 1 ? Homey.__('settings.day_singular') : Homey.__('settings.day_plural')}</div>` : ''}`
+                ? `${extraLine(Homey.__('settings.tariff_now_label'), s.yearly, currentScenario.yearly)}
+                   ${extraLine(Homey.__('settings.tariff_2027_label'), s.yearly2027, currentScenario.yearly2027)}
+                   <div style="font-size:10px;color:var(--dim);margin-top:6px;">${Homey.__('settings.rough_indication_note')} · ${estimateNote}</div>`
                 : `<div style="font-size:11px;color:var(--dim);">${Homey.__('settings.smaller_setup_label')}</div>`
             }
             ${(() => {
