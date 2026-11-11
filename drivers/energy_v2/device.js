@@ -166,7 +166,6 @@ async function applyMeasurementCapabilities(device, m) {
       'measure_power.l1': m.power_l1_w,
       'measure_power.l2': m.power_l2_w,
       'measure_power.l3': m.power_l3_w,
-      'measure_power.average_power_15m_w': m.average_power_15m_w,
     };
     
     // Medium-frequency capabilities: update every 10 seconds.
@@ -1797,6 +1796,7 @@ _measurementPower(m, tasks) {
   cap('measure_power.l1', m.power_l1_w);
   cap('measure_power.l2', m.power_l2_w);
   cap('measure_power.l3', m.power_l3_w);
+  cap('measure_power.average_power_15m_w', m.average_power_15m_w);
 
   // Always feed baseload monitor, even when power unchanged.
   // If battery holds grid at 0W constantly, the value never changes but we
