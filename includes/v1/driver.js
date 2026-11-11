@@ -212,6 +212,13 @@ async onRepair(session, device) {
     // Clear manual IP if requested
     if (data.clear) {
       await device.setSettings({ manual_ip: '' });
+      // mDNS events only fire on change, so point the device back at its
+      // discovered address now instead of waiting for a restart.
+      const found = Object.values(this.getDiscoveryStrategy().getDiscoveryResults())
+        .find((r) => r.id === device.getData().id);
+      if (found?.address && typeof device.reconnectWithManualIP === 'function') {
+        await device.reconnectWithManualIP(found.address);
+      }
       console.log('[REPAIR] Manual IP cleared, returning to mDNS discovery');
       return { success: true };
     }

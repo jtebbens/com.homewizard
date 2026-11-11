@@ -169,7 +169,7 @@
     });
 
     document.getElementById('btn-clear').addEventListener('click', async () => {
-      if (!confirm(Homey.__('repair.confirm_clear'))) {
+      if (!(await Homey.confirm(Homey.__('repair.confirm_clear')))) {
         return;
       }
 
