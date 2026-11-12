@@ -815,9 +815,11 @@ async _processGasDelta(data, tasks, settings, nowLocal) {
       if (prevReading != null) {
         const gasDelta = data._gasValue - prevReading;
 
-        // Minimum delta of 0.01 to avoid noise, and only update if changed since last time
-        if (gasDelta >= 0.01 && this._hasChanged('measure_gas_delta', gasDelta)) {
-          tasks.push(updateCapability(this, 'measure_gas', gasDelta));
+        // Delta < 0.01 (noise or no consumption) → report 0, otherwise the last
+        // non-zero value stays on the tile forever. Only write if changed.
+        const gasNow = gasDelta >= 0.01 ? gasDelta : 0;
+        if (this._hasChanged('measure_gas_delta', gasNow)) {
+          tasks.push(updateCapability(this, 'measure_gas', gasNow));
         }
       }
 
