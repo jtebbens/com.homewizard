@@ -13,7 +13,7 @@ const { houseLoadW } = require('../../lib/curtailment');
 const ChartRenderer = require('../../lib/chart-renderer');
 const { sanitizeSoc, createState } = require('../../lib/soc-glitch-guard');
 const userdataStore = require('../../lib/userdata-store');
-const { estimateYearly } = require('../../lib/expansion-estimate');
+const { estimateYearly, expansionCacheKey } = require('../../lib/expansion-estimate');
 const { mergeSocPlan } = require('../../lib/soc-plan');
 const hindcast = require('../../lib/model-hindcast');
 const { computeDailyProfit } = require('../../lib/daily-profit');
@@ -5088,10 +5088,8 @@ if (debug) this.log(
           ? (new Date(prices[1].timestamp) - new Date(prices[0].timestamp)) / 3_600_000
           : 1;
 
-        // Cache key: prices only change on the hour, soc rounded to 5% to avoid
-        // rerunning 4× DP on every minor SoC fluctuation between policy checks.
-        const expansionKey = `${prices.length}_${prices[0]?.timestamp}_${prices.at(-1)?.timestamp}`
-          + `_${Math.round(soc / 5) * 5}_${Math.round(pvKwhTomorrow * 10)}`;
+        // At most once per clock hour (or on new prices) — see expansionCacheKey.
+        const expansionKey = expansionCacheKey(prices, Date.now());
 
         let scenarios;
         if (this._expansionCache?.key === expansionKey) {

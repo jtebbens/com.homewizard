@@ -59,4 +59,26 @@ function days(month, n, value) {
   assert.strictEqual(r.monthsMeasured, 1);
 }
 
+// Regression 2026-11-13: the scenario cache key held prices[0].timestamp and prices.length, both of
+// which move every quarter on 15-min prices, plus SoC — so the cache never hit and all 8 what-if
+// DPs ran on every full policy run (+~8 MB RSS per run, local profile n=2). The key must hold
+// within the hour and change only on a new hour or a new price horizon end.
+{
+  const { expansionCacheKey } = require('../lib/expansion-estimate');
+  const q = (iso, n) => Array.from({ length: n }, (_, i) => ({
+    timestamp: new Date(Date.parse(iso) + i * 900_000).toISOString(),
+  }));
+  const h = Date.parse('2026-11-13T05:00:00Z');
+  const k0 = expansionCacheKey(q('2026-11-13T05:00:00Z', 264), h + 60_000);
+  // 45 minutes later, three quarters dropped off the front, same horizon end.
+  const k1 = expansionCacheKey(q('2026-11-13T05:45:00Z', 261), h + 45 * 60_000);
+  assert.strictEqual(k1, k0, 'same hour + same horizon end must reuse the cache');
+  // Next hour → recompute.
+  const k2 = expansionCacheKey(q('2026-11-13T06:00:00Z', 260), h + 60 * 60_000);
+  assert.notStrictEqual(k2, k0, 'new hour must recompute');
+  // New day-ahead prices extend the horizon within the hour → recompute.
+  const k3 = expansionCacheKey(q('2026-11-13T05:00:00Z', 360), h + 30 * 60_000);
+  assert.notStrictEqual(k3, k0, 'new horizon end must recompute');
+}
+
 console.log('expansion-estimate: ok');
