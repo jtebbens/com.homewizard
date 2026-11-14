@@ -175,6 +175,80 @@ function makeHomey(getApiApp) {
     console.log('Test I (getAll15MinPrices carries a derived exportPrice): PASSED');
   }
 
+  // ── PBTH v9 (beta-v9, commit 1932f469): `/dap-prices` is removed, `/prices` replaces it, and the
+  // new Energy Price driver reports driverType 'price' with an explicit priceInterval + commodity.
+  function v9Homey(devices) {
+    return makeHomey(() => ({
+      get: async path => {
+        if (path === '/prices') return { prices: devices };
+        throw new Error(`Not Found: ${path}`);
+      }
+    }));
+  }
+  const _quarterSlots = () => {
+    const base = new Date();
+    base.setUTCMinutes(0, 0, 0);
+    return [0, 15, 30, 45].map((m, i) => ({
+      time: new Date(base.getTime() + m * 60_000).toISOString(),
+      importPrice: 0.10 + i * 0.01,
+      exportPrice: 0.10 + i * 0.01,
+      isForecast: false
+    }));
+  };
+
+  // ── Test J: v9 'price' device with 15-min slots → fetched via /prices, quarters kept ──
+  {
+    const devices = [{ deviceId: 'p15', deviceName: 'Stroomprijs NL', driverType: 'price', commodity: 'power', tariffType: 'dynamic', priceInterval: 15, slots: _quarterSlots() }];
+    const provider = new PbthProvider(v9Homey(devices), { deviceId: 'p15' });
+    const result = await provider.fetchPrices(true);
+    assert.ok(Array.isArray(provider.cache15min) && provider.cache15min.length === 4, 'v9 15-min price device must populate cache15min');
+    assert.strictEqual(result.length, 1, 'v9 four quarters must aggregate to one hourly slot');
+    assert.ok(Math.abs(result[0].price - 0.115) < 1e-9);
+    console.log('Test J (v9 /prices, 15-min price device): PASSED');
+  }
+
+  // ── Test K: v9 'price' device with 60-min slots → no 15-min cache ──
+  {
+    const base = new Date();
+    base.setUTCMinutes(0, 0, 0);
+    const slots = [0, 1].map(h => ({ time: new Date(base.getTime() + h * 3600_000).toISOString(), importPrice: 0.2 + h * 0.1, exportPrice: 0.2, isForecast: false }));
+    const devices = [{ deviceId: 'p60', deviceName: 'Stroom vast', driverType: 'price', commodity: 'power', tariffType: 'fixed', priceInterval: 60, slots }];
+    const provider = new PbthProvider(v9Homey(devices), { deviceId: 'p60' });
+    const result = await provider.fetchPrices(true);
+    assert.strictEqual(provider.cache15min, null, 'v9 hourly price device must not populate cache15min');
+    assert.strictEqual(result.length, 2);
+    console.log('Test K (v9 /prices, hourly price device): PASSED');
+  }
+
+  // ── Test L: device list on v9 → /prices works, gas devices are not offered ──
+  {
+    const devices = [
+      { deviceId: 'p15', deviceName: 'Stroomprijs NL', driverType: 'price', commodity: 'power', priceInterval: 15, slots: [] },
+      { deviceId: 'g1', deviceName: 'Gasprijs', driverType: 'price', commodity: 'gas', priceInterval: 60, slots: [] },
+      { deviceId: 'g2', deviceName: 'Gas oud', driverType: 'dapg', slots: [] }
+    ];
+    const list = await PbthProvider.fetchDeviceList(v9Homey(devices));
+    assert.deepStrictEqual(list.map(d => d.deviceId), ['p15'], 'Only electricity devices may be offered for selection');
+    console.log('Test L (v9 device list, gas filtered): PASSED');
+  }
+
+  // ── Test M: v8 app (no /prices yet) → falls back to /dap-prices ──
+  {
+    const homey = makeHomey(() => ({
+      get: async path => {
+        if (path === '/dap-prices') return { prices: [{ deviceId: 'd15', deviceName: 'NL', driverType: 'dap15', slots: _quarterSlots() }] };
+        throw new Error(`Not Found: ${path}`);
+      }
+    }));
+    const provider = new PbthProvider(homey, { deviceId: 'd15' });
+    const result = await provider.fetchPrices(true);
+    assert.strictEqual(result.length, 1, 'v8 fallback to /dap-prices must still deliver prices');
+    assert.strictEqual(provider.cache15min.length, 4);
+    const list = await PbthProvider.fetchDeviceList(homey);
+    assert.deepStrictEqual(list.map(d => d.deviceId), ['d15'], 'v8 device list must still work via /dap-prices');
+    console.log('Test M (v8 /dap-prices fallback): PASSED');
+  }
+
   console.log('pbth-provider.test.js: all assertions passed');
 })().catch(err => {
   console.error('pbth-provider.test.js FAILED:', err.message);

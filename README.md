@@ -83,6 +83,10 @@ NEW in v3.13.14: Intelligent battery management system that:
 * **Solar forecast: the sun position is now taken at the middle of the hour.** The weather model reports the average of the preceding hour, but the sun position was taken at the end of it. Afternoon production was under-estimated and the last hour before sunset was forecast as zero.
 * **The two experimental settings "flatten PV shift" and "satellite full override" are now always on** and no longer appear as settings.
 
+### Fixed: Prices Keep Coming From Power by the Hour v9
+
+* **Dynamic prices from Power by the Hour keep working when you update that app to v9.** Power by the Hour v9 renamed its price interface, so the battery planner would silently lose those prices and fall back to the bare market prices. The app now uses the new interface and still works with v8. Gas price devices no longer appear in the price device list.
+
 ### Fixed: EV Charger Flapping Reopens the Discharge Hold
 
 * **A charger status flap (Charging → Stopped → Charging within a minute) no longer re-opens the 8-hour discharge hold** for a car that is no longer charging. A Start within 60 seconds of a Stop is ignored.
