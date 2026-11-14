@@ -8,7 +8,7 @@ const TariffManager = require('../../lib/tariff-manager');
 const LearningEngine = require('../../lib/learning-engine');
 const EfficiencyEstimator = require('../../lib/efficiency-estimator');
 const OptimizationEngine = require('../../lib/optimization-engine');
-const { exportValue } = require('../../lib/price-formulas');
+const { exportValue, salderingEnded } = require('../../lib/price-formulas');
 const { houseLoadW } = require('../../lib/curtailment');
 const ChartRenderer = require('../../lib/chart-renderer');
 const { sanitizeSoc, createState } = require('../../lib/soc-glitch-guard');
@@ -2621,6 +2621,25 @@ if (debug) this.log(
     this._pvSlotCount = 0;
   }
 
+  /**
+   * Date-driven tariff changes no settings save triggers: saldering ends 1-1-2027 (Amsterdam),
+   * so a stored 'saldering' is switched to 'asymmetric_2027' and pushed into the engines that
+   * read it (tariffManager does not, and its updateSettings() expects a full settings object).
+   * Also refreshes the supplier-preset surcharges, whose energy tax changes per year.
+   */
+  async _applyCalendarTransitions(now) {
+    this.tariffManager?.refreshPricing(now);
+    if (!salderingEnded(now) || this.getSetting('tariff_model') !== 'saldering') return;
+    try {
+      await this.setSettings({ tariff_model: 'asymmetric_2027' });
+      this.policyEngine.updateSettings({ tariff_model: 'asymmetric_2027' });
+      this.optimizationEngine.updateSettings({ tariff_model: 'asymmetric_2027' });
+      this.log('[TARIFF] saldering ended (1-1-2027) → tariff_model asymmetric_2027');
+    } catch (err) {
+      this.error('[TARIFF] switch to asymmetric_2027 failed:', err.message);
+    }
+  }
+
   async _runPolicyCheck({ skipEnabledCheck = false } = {}) {
     if (this._policyCheckRunning) {
       this.log('Policy check already in progress, skipping concurrent call');
@@ -2655,6 +2674,8 @@ if (debug) this.log(
         this.log('Manual override active, skipping policy check');
         return;
       }
+
+      await this._applyCalendarTransitions(new Date());
 
       // Timestamp of the last real (non-skipped) policy run. Lets the hour-boundary
       // safety-net skip when the slot-aligned interval already covered this hour.

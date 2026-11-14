@@ -83,6 +83,11 @@ NEW in v3.13.14: Intelligent battery management system that:
 * **Solar forecast: the sun position is now taken at the middle of the hour.** The weather model reports the average of the preceding hour, but the sun position was taken at the end of it. Afternoon production was under-estimated and the last hour before sunset was forecast as zero.
 * **The two experimental settings "flatten PV shift" and "satellite full override" are now always on** and no longer appear as settings.
 
+### New: Ready for the End of Net Metering (2027)
+
+* **The export pricing model switches itself on 1 January 2027.** Net metering (saldering) ends in the Netherlands on that date; from the first planner run after midnight the app moves "Export Pricing Model" from "Net metering" to "Asymmetric", so storing solar power is weighed against the real feed-in price.
+* **New setting "Energy Supplier"** (dynamic prices): pick Zonneplan, Tibber, ANWB Energie or Frank Energie and the app uses that supplier's import markup, the energy tax of the current year and its feed-in terms after 2027. "Custom values" (the default) keeps using your own three fields, so nothing changes unless you pick a supplier.
+
 ### Fixed: Prices Keep Coming From Power by the Hour v9
 
 * **Dynamic prices from Power by the Hour keep working when you update that app to v9.** Power by the Hour v9 renamed its price interface, so the battery planner would silently lose those prices and fall back to the bare market prices. The app now uses the new interface and still works with v8. Gas price devices no longer appear in the price device list.

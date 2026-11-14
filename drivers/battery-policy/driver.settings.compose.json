@@ -146,12 +146,30 @@
         "visible": { "when": "tariff_type", "is": "dynamic" }
       },
       {
+        "id": "energy_supplier",
+        "type": "dropdown",
+        "label": { "en": "Energy Supplier", "nl": "Energieleverancier" },
+        "hint": {
+          "en": "Pick your dynamic-contract supplier to use its import markup (incl. energy tax of the current year) and its post-2027 feed-in terms. 'Custom values' uses the three fields below instead.",
+          "nl": "Kies uw leverancier van het dynamische contract; de app gebruikt dan diens inkoopopslag (incl. energiebelasting van het lopende jaar) en teruglevervoorwaarden na 2027. 'Eigen waarden' gebruikt de drie velden hieronder."
+        },
+        "value": "custom",
+        "values": [
+          { "id": "custom",    "label": { "en": "Custom values", "nl": "Eigen waarden" } },
+          { "id": "zonneplan", "label": { "en": "Zonneplan",     "nl": "Zonneplan" } },
+          { "id": "tibber",    "label": { "en": "Tibber",        "nl": "Tibber" } },
+          { "id": "anwb",      "label": { "en": "ANWB Energie",  "nl": "ANWB Energie" } },
+          { "id": "frank",     "label": { "en": "Frank Energie", "nl": "Frank Energie" } }
+        ],
+        "visible": { "when": "tariff_type", "is": "dynamic" }
+      },
+      {
         "id": "dynamic_price_markup",
         "type": "number",
         "label": { "en": "Import Markup (€/kWh)", "nl": "Inkoopopslag (€/kWh)" },
         "hint": {
-          "en": "Your provider's markup on the raw day-ahead spot price, before 21% VAT. Import price = (spot + markup) × 1.21. Check your energy contract for the exact value — Tibber, ANWB Energie and Zonneplan all differ.",
-          "nl": "Inkoopopslag van uw provider op de kale day-ahead spotprijs, vóór 21% btw. Inkoopprijs = (spot + opslag) × 1,21. Controleer uw energiecontract voor de exacte waarde — Tibber, ANWB Energie en Zonneplan verschillen hierin."
+          "en": "Your provider's markup on the raw day-ahead spot price, before 21% VAT. Import price = (spot + markup) × 1.21. Check your energy contract for the exact value — Tibber, ANWB Energie and Zonneplan all differ. Only used with Energy Supplier = Custom values.",
+          "nl": "Inkoopopslag van uw provider op de kale day-ahead spotprijs, vóór 21% btw. Inkoopprijs = (spot + opslag) × 1,21. Controleer uw energiecontract voor de exacte waarde — Tibber, ANWB Energie en Zonneplan verschillen hierin. Alleen gebruikt bij Energieleverancier = Eigen waarden."
         },
         "value": 0.11,
         "min": 0,
@@ -165,8 +183,8 @@
         "type": "dropdown",
         "label": { "en": "Export Pricing Model", "nl": "Terugleverprijsmodel" },
         "hint": {
-          "en": "'Net metering (saldering)': export offsets import 1:1 — the NL default until 2027. Storing PV in the battery instead of exporting it is priced at the same €/kWh as importing. 'Asymmetric (post-2027)': export is priced separately using the fields below, and the optimizer weighs storing vs. exporting PV accordingly. Switch this once net metering is phased out for your contract.",
-          "nl": "'Saldering': teruglevering compenseert inkoop 1-op-1 — de NL-standaard tot 2027. PV opslaan in de batterij in plaats van terugleveren wordt tegen dezelfde €/kWh geprijsd als inkopen. 'Asymmetrisch (post-2027)': teruglevering wordt apart geprijsd via de velden hieronder, en de optimizer weegt opslaan vs. terugleveren van PV daarop af. Zet dit om zodra saldering voor uw contract wegvalt."
+          "en": "'Net metering (saldering)': export offsets import 1:1 — the NL default until 2027. Storing PV in the battery instead of exporting it is priced at the same €/kWh as importing. 'Asymmetric (post-2027)': export is priced separately using the fields below, and the optimizer weighs storing vs. exporting PV accordingly. Switches to Asymmetric automatically on 1 January 2027, when net metering ends in the Netherlands.",
+          "nl": "'Saldering': teruglevering compenseert inkoop 1-op-1 — de NL-standaard tot 2027. PV opslaan in de batterij in plaats van terugleveren wordt tegen dezelfde €/kWh geprijsd als inkopen. 'Asymmetrisch (post-2027)': teruglevering wordt apart geprijsd via de velden hieronder, en de optimizer weegt opslaan vs. terugleveren van PV daarop af. Schakelt op 1 januari 2027 automatisch om naar Asymmetrisch, als saldering in Nederland stopt."
         },
         "value": "saldering",
         "values": [
@@ -180,8 +198,8 @@
         "type": "number",
         "label": { "en": "Export Multiplier", "nl": "Terugleververmenigvuldiger" },
         "hint": {
-          "en": "Only used when Export Pricing Model above is set to 'Asymmetric (post-2027)' — ignored under net metering. Export price = (spot + addon) × multiplier. 1.0 = bare spot price. Example: Zonneplan's Zonnebonus is a 10% bonus on top → 1.10. Check your provider's export/feed-in terms.",
-          "nl": "Alleen gebruikt als Terugleverprijsmodel hierboven op 'Asymmetrisch (post-2027)' staat — genegeerd onder saldering. Terugleverprijs = (spot + toeslag) × vermenigvuldiger. 1,0 = kale spotprijs. Voorbeeld: Zonneplan's Zonnebonus is 10% bonus erbovenop → 1,10. Controleer de teruglevervoorwaarden van uw provider."
+          "en": "Only used when Export Pricing Model above is set to 'Asymmetric (post-2027)' — ignored under net metering. Export price = (spot + addon) × multiplier. 1.0 = bare spot price. Example: Zonneplan's Zonnebonus is a 10% bonus on top → 1.10. Check your provider's export/feed-in terms. Only used with Energy Supplier = Custom values.",
+          "nl": "Alleen gebruikt als Terugleverprijsmodel hierboven op 'Asymmetrisch (post-2027)' staat — genegeerd onder saldering. Terugleverprijs = (spot + toeslag) × vermenigvuldiger. 1,0 = kale spotprijs. Voorbeeld: Zonneplan's Zonnebonus is 10% bonus erbovenop → 1,10. Controleer de teruglevervoorwaarden van uw provider. Alleen gebruikt bij Energieleverancier = Eigen waarden."
         },
         "value": 1.0,
         "min": 0,
@@ -195,8 +213,8 @@
         "type": "number",
         "label": { "en": "Export Addon / Feed-in Cost (€/kWh)", "nl": "Terugleveropslag / -kosten (€/kWh)" },
         "hint": {
-          "en": "Only used when Export Pricing Model above is set to 'Asymmetric (post-2027)' — ignored under net metering. Added to the spot price before the multiplier. Positive = bonus (e.g. €0.02 for Zonneplan's Zonnebonus). Negative = feed-in penalty (terugleverkosten) some fixed contracts charge per exported kWh.",
-          "nl": "Alleen gebruikt als Terugleverprijsmodel hierboven op 'Asymmetrisch (post-2027)' staat — genegeerd onder saldering. Wordt bij de spotprijs opgeteld vóór de vermenigvuldiger. Positief = bonus (bijv. €0,02 bij Zonneplan's Zonnebonus). Negatief = terugleverkosten die sommige vaste contracten per teruggeleverde kWh rekenen."
+          "en": "Only used when Export Pricing Model above is set to 'Asymmetric (post-2027)' — ignored under net metering. Added to the spot price before the multiplier. Positive = bonus (e.g. €0.02 for Zonneplan's Zonnebonus). Negative = feed-in penalty (terugleverkosten) some fixed contracts charge per exported kWh. Only used with Energy Supplier = Custom values.",
+          "nl": "Alleen gebruikt als Terugleverprijsmodel hierboven op 'Asymmetrisch (post-2027)' staat — genegeerd onder saldering. Wordt bij de spotprijs opgeteld vóór de vermenigvuldiger. Positief = bonus (bijv. €0,02 bij Zonneplan's Zonnebonus). Negatief = terugleverkosten die sommige vaste contracten per teruggeleverde kWh rekenen. Alleen gebruikt bij Energieleverancier = Eigen waarden."
         },
         "value": 0,
         "min": -0.15,
