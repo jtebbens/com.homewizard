@@ -71,7 +71,9 @@ function run(pvW, soc = 50, settings = SETTINGS, priceFn = eveningPeak, pvAt = 0
   const pv = [];
   const cons = [];
   for (let t = 0; t < 12; t++) {
-    prices.push({ timestamp: new Date(BASE + t * H).toISOString(), price: priceFn(t) });
+    // exportRatio is a test knob, not an engine setting: it sets each slot's exportPrice.
+    const exportPrice = settings.exportRatio != null ? priceFn(t) * settings.exportRatio : undefined;
+    prices.push({ timestamp: new Date(BASE + t * H).toISOString(), price: priceFn(t), exportPrice });
     pv.push({ timestamp: new Date(BASE + t * H).toISOString(), pvPowerW: t === pvAt ? pvW : 0 });
     cons.push(CONS_W);
   }
@@ -105,9 +107,9 @@ test('weak PV: vPreserve equals vStandby exactly (tie → preserve wins argmax)'
 // marginal source, and preserve is debited exactly exportVal + cycleCost/2 = the same amount.
 // Dropping the export ratio (the post-2027 shape) makes storing strictly better than
 // exporting and breaks the degeneracy — this is the control that the machinery does work.
-// exportValue() ignores the ratio unless the tariff model is the asymmetric one — under
-// saldering it always returns the full slot price (lib/price-formulas.js:34-37).
-const SETTINGS_2027 = { ...SETTINGS, tariff_model: 'asymmetric_2027', export_price_ratio: 0.3 };
+// A slot without exportPrice is valued at its import price (exportValue(), lib/price-formulas.js),
+// so the 2027 shape needs a per-slot exportPrice below the import price.
+const SETTINGS_2027 = { ...SETTINGS, exportRatio: 0.3 };
 
 test('strong PV + export below price: preserve strictly beats standby', () => {
   const { eng } = run(STRONG_PV_W, 50, SETTINGS_2027);

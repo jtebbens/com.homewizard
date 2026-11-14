@@ -1,6 +1,6 @@
 const assert = require('assert');
 const { resolvePricing, ENERGY_TAX, SUPPLIERS } = require('../lib/supplier-presets');
-const { salderingEnded, exportPrice } = require('../lib/price-formulas');
+const { exportPrice } = require('../lib/price-formulas');
 
 const close = (a, b) => Math.abs(a - b) < 1e-9;
 
@@ -65,14 +65,6 @@ const close = (a, b) => Math.abs(a - b) < 1e-9;
     assert.ok(Number.isFinite(e), `${id} export ${e}`);
   }
   console.log('Test G (all suppliers produce export prices): PASSED');
-}
-
-// ── Test H: saldering ends at 1-1-2027 00:00 Amsterdam (= 2026-12-31 23:00Z) ──
-{
-  assert.strictEqual(salderingEnded(new Date('2026-12-31T22:59:59Z')), false);
-  assert.strictEqual(salderingEnded(new Date('2026-12-31T23:00:00Z')), true);
-  assert.strictEqual(salderingEnded(new Date('2026-11-14T12:00:00Z')), false);
-  console.log('Test H (saldering end boundary): PASSED');
 }
 
 console.log('supplier-presets: all tests PASSED');

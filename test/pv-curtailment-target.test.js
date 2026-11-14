@@ -74,20 +74,6 @@ const { computeCurtailmentTarget } = require('../lib/curtailment');
   console.log('Test D (per-slot negative export triggers): PASSED');
 }
 
-// ── Test E: under saldering export offsets import 1:1, so curtailing never pays ──
-// exportValue() returns the import price there, which is not negative in practice.
-{
-  const r = computeCurtailmentTarget({
-    pvW: 2000, gridPowerW: -1200, battPowerW: 0,
-    hwMode: 'standby', maxChargePowerW: 800,
-    price: 0.25, exportPrice: -0.03, tariffModel: 'saldering',
-  });
-  assert.strictEqual(r.shouldCurtail, false, 'Saldering must ignore the export price');
-  assert.ok(Math.abs(r.exportValue - 0.25) < 1e-9,
-    `Saldering export value must equal the import price: got ${r.exportValue}`);
-  console.log('Test E (saldering never curtails): PASSED');
-}
-
 // ── Test F: the target is never negative and never below the house load ──
 // A rounding or sign slip that pushes the target under the house load would tell
 // the user's flow to throttle into their own consumption — importing to make up

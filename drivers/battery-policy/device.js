@@ -8,7 +8,7 @@ const TariffManager = require('../../lib/tariff-manager');
 const LearningEngine = require('../../lib/learning-engine');
 const EfficiencyEstimator = require('../../lib/efficiency-estimator');
 const OptimizationEngine = require('../../lib/optimization-engine');
-const { exportValue, salderingEnded } = require('../../lib/price-formulas');
+const { exportValue } = require('../../lib/price-formulas');
 const { houseLoadW } = require('../../lib/curtailment');
 const ChartRenderer = require('../../lib/chart-renderer');
 const { sanitizeSoc, createState } = require('../../lib/soc-glitch-guard');
@@ -1929,12 +1929,11 @@ if (debug) this.log(
   }
 
   /**
-   * Shadow-2027 (log-only, project_saldering_2027). Compares the live saldering plan's per-slot
-   * `action` against a second engine run under `asymmetric_2027` pricing, on the SAME inputs.
+   * Compares the live plan's per-slot `action` against a second (shadow) engine run on the SAME
+   * inputs — built for the retired shadow-2027 run, now used by shadow-curtail.
    * Deliberately action-divergence only, no €/profit number: a profit delta here would repeat the
    * 2026-07-06 shadow-diag tautology (see device.js ~:3438) if the two runs ever shared an objective
-   * by construction; asymmetric_2027 genuinely changes vCharge/vDischarge, but a divergence-only
-   * metric needs no such argument at all — it can't be tautological because it isn't a comparison of
+   * by construction; a divergence-only metric needs no such argument at all — it can't be tautological because it isn't a comparison of
    * magnitudes, just of choices. Returns null when the slot arrays are unusable.
    */
   _shadow2027DivergenceMetrics(liveSlots, shadowSlots, prices) {
@@ -2622,22 +2621,11 @@ if (debug) this.log(
   }
 
   /**
-   * Date-driven tariff changes no settings save triggers: saldering ends 1-1-2027 (Amsterdam),
-   * so a stored 'saldering' is switched to 'asymmetric_2027' and pushed into the engines that
-   * read it (tariffManager does not, and its updateSettings() expects a full settings object).
-   * Also refreshes the supplier-preset surcharges, whose energy tax changes per year.
+   * Date-driven tariff changes no settings save triggers: refreshes the supplier-preset
+   * surcharges, whose energy tax changes per year.
    */
   async _applyCalendarTransitions(now) {
     this.tariffManager?.refreshPricing(now);
-    if (!salderingEnded(now) || this.getSetting('tariff_model') !== 'saldering') return;
-    try {
-      await this.setSettings({ tariff_model: 'asymmetric_2027' });
-      this.policyEngine.updateSettings({ tariff_model: 'asymmetric_2027' });
-      this.optimizationEngine.updateSettings({ tariff_model: 'asymmetric_2027' });
-      this.log('[TARIFF] saldering ended (1-1-2027) → tariff_model asymmetric_2027');
-    } catch (err) {
-      this.error('[TARIFF] switch to asymmetric_2027 failed:', err.message);
-    }
   }
 
   async _runPolicyCheck({ skipEnabledCheck = false } = {}) {
@@ -4794,37 +4782,15 @@ if (debug) this.log(
       }
     }
 
-    // Shadow-2027 (log-only, project_saldering_2027). Internal toggle only (not in app.json compose,
-    // same pattern as `dp_input_dump`) — re-runs the DP under `asymmetric_2027` pricing on a SEPARATE
-    // engine so the live schedule stays untouched, and logs how many slots' action would differ.
-    // No €-verdict: see _shadow2027DivergenceMetrics doc comment for why.
-    if (this.homey.settings.get('shadow_2027_enabled')) {
-      try {
-        if (!this._shadow2027Engine) {
-          this._shadow2027Engine = new OptimizationEngine({ ...this.getSettings(), tariff_model: 'asymmetric_2027' });
-        }
-        this._shadow2027Engine.compute(prices, soc, capacityKwh, maxChargePowerW, maxDischargePowerW, pvForecast, learnedRte, consumptionWPerSlot, minDischargePrice, consumptionMargin, effectivePvKwhTomorrow, adjustedTerminalPvKwh, _pvCloudFactor, refillConfidence, false, maxChargePrice);
-        const d = this._shadow2027DivergenceMetrics(
-          this.optimizationEngine._schedule?.slots, this._shadow2027Engine._schedule?.slots, prices);
-        if (d) {
-          this.log(`🔬 shadow-2027: divergent=${d.divergentCount}/${d.total} slots${d.example ? ` e.g. t=${d.example.time} price=${d.example.price.toFixed(3)} exp=${d.example.exportPrice?.toFixed(3)} live=${d.example.liveAction} shadow=${d.example.shadowAction}` : ''}`);
-        }
-      } catch (err) {
-        this.error('shadow-2027 failed', err);
-      }
-    }
-
     // Shadow-curtailment (log-only, chunk 6 sub-chunk 2, project_pv_limit_cap). Internal toggle
-    // only (not in app.json compose, same pattern as `shadow_2027_enabled` above) — re-runs the DP
+    // only (not in app.json compose, same pattern as `dp_input_dump`) — re-runs the DP
     // with `pv_curtailment_enabled`, which floors every forgone-export term at 0 because throttling
     // the inverter dodges a negative export price for free. Runs on a SEPARATE engine so the live
     // schedule stays untouched. Logs on every run, including when the floor cannot bind: a silent
     // instrument is indistinguishable from a dead one.
     if (this.homey.settings.get('shadow_curtailment_enabled')) {
       try {
-        const _tm    = this.getSetting('tariff_model') || 'saldering';
-        const _ratio = this.getSetting('export_price_ratio') ?? 1.0;
-        const _exportVals  = prices.map(p => exportValue(p, _tm, _ratio));
+        const _exportVals  = prices.map(p => exportValue(p));
         const _minExport   = Math.min(...(_exportVals.length ? _exportVals : [0]));
         // Input coverage: how many slots the floor could touch at all. Zero means the run
         // proves the instrument is alive and nothing else.
@@ -5117,12 +5083,10 @@ if (debug) this.log(
           scenarios = this._expansionCache.scenarios;
         } else {
           scenarios = [];
-          // Two what-if engines: current tariff and post-2027 (export at the bare market price).
-          // Wear cost 0 in both: the DP waives wear only when tomorrow's PV ≥ 1.5× capacity, so with
+          // Wear cost 0: the DP waives wear only when tomorrow's PV ≥ 1.5× capacity, so with
           // wear on, a bigger pack lost the waiver a smaller one kept and scored lower (14/29 dumps,
           // 11-11). The tab reports value excluding wear instead.
           const expEngine     = new OptimizationEngine({ ...this.getSettings(), cycle_cost_per_kwh: 0 });
-          const expEngine2027 = new OptimizationEngine({ ...this.getSettings(), cycle_cost_per_kwh: 0, tariff_model: 'asymmetric_2027' });
           // The DP value spans the whole price horizon (12–60 h), not a day.
           const perDayFactor = 24 / (prices.length * slotH);
           for (let n = 1; n <= 4; n++) {
@@ -5135,12 +5099,10 @@ if (debug) this.log(
             const args = [prices, soc, kwh, powerW, dischargeW,
               pvForecast, learnedRte, consumptionWPerSlot, minDischargePrice, consumptionMargin, pvKwhTomorrow];
             const result     = expEngine.computeExpectedProfit(...args);
-            const result2027 = expEngine2027.computeExpectedProfit(...args);
             // profitFromEmpty, not profit: the raw DP value credits the charge already in
             // the battery at t=0, which scales with pack size and so inflates every larger
             // scenario in this comparison.
             const profit     = +(result.profitFromEmpty * perDayFactor).toFixed(4);
-            const profit2027 = +(result2027.profitFromEmpty * perDayFactor).toFixed(4);
             const selfSufficiencyPct = result.selfSufficiencyPct;
 
             // Power bottleneck: slots where house consumption exceeds battery discharge power,
@@ -5161,14 +5123,14 @@ if (debug) this.log(
               }
             }
 
-            scenarios.push({ units: n, kwh, powerW, dischargeW, profit, profit2027, selfSufficiencyPct,
+            scenarios.push({ units: n, kwh, powerW, dischargeW, profit, selfSufficiencyPct,
               shortfallSlots, shortfallKwh: +shortfallKwh.toFixed(3) });
           }
           this._expansionCache = { key: expansionKey, scenarios };
         }
 
         // Daily value history — one entry per day (last run of the day wins), up to 400 days, in
-        // /userdata (it outgrew the settings blob). p<n> = €/day current tariff, q<n> = post-2027.
+        // /userdata (it outgrew the settings blob). p<n> = €/day. Entries from before 1-1-2027 releases also hold q<n> (old post-2027 what-if), no longer read.
         // The old settings key held horizon values, not €/day: dropped, not migrated.
         const today = new Date().toLocaleString('en-CA', { timeZone: 'Europe/Amsterdam' }).slice(0, 10);
         let hist = this._expansionHistory ?? userdataStore.readJson(EXPANSION_HISTORY_FILE);
@@ -5185,7 +5147,6 @@ if (debug) this.log(
         }
         for (const s of scenarios) {
           todayEntry[`p${s.units}`] = s.profit;
-          todayEntry[`q${s.units}`] = s.profit2027;
         }
         const todayActualSelfSufficiencyPct = this._todayConsumptionKwh > 0.01
           ? Math.max(0, Math.min(100, Math.round((1 - this._todayGridImportKwh / this._todayConsumptionKwh) * 100)))
@@ -5203,9 +5164,7 @@ if (debug) this.log(
           const vals = hist.entries.map(e => e[`p${s.units}`]).filter(v => v != null);
           s.avgProfit = vals.length ? +(vals.reduce((a, b) => a + b, 0) / vals.length).toFixed(4) : null;
           const y  = estimateYearly(hist.entries, `p${s.units}`);
-          const y2 = estimateYearly(hist.entries, `q${s.units}`);
           s.yearly     = y.yearly;
-          s.yearly2027 = y2.yearly;
           monthsMeasured = y.monthsMeasured;
           isIndication   = y.isIndication;
         }
@@ -7468,8 +7427,7 @@ if (debug) this.log(
         if (tariff.currentPrice == null) {
           costNew = 0;
         } else {
-          const tariffModel = this.getSetting('tariff_model') || 'saldering';
-          costNew = exportValue({ price: tariff.currentPrice, exportPrice: tariff.currentExportPrice }, tariffModel);
+          costNew = exportValue({ price: tariff.currentPrice, exportPrice: tariff.currentExportPrice });
         }
       } else {
         // Grid charging

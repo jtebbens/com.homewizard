@@ -72,15 +72,14 @@ function atMidday(fn) {
 // ── Section 1: disposalValue is the floored twin of exportValue ───────────────
 test('disposalValue floors a negative export price only when curtailment is available', () => {
   const slot = { price: PRICE, exportPrice: EXPORT };
-  assert.strictEqual(exportValue(slot, 'asymmetric_2027'), EXPORT);
-  assert.strictEqual(disposalValue(slot, 'asymmetric_2027', 1.0, false), EXPORT,
+  assert.strictEqual(exportValue(slot), EXPORT);
+  assert.strictEqual(disposalValue(slot, false), EXPORT,
     'without curtailment the grid is the only route → unchanged');
-  assert.strictEqual(disposalValue(slot, 'asymmetric_2027', 1.0, true), 0,
+  assert.strictEqual(disposalValue(slot), EXPORT, 'canCurtail defaults to off');
+  assert.strictEqual(disposalValue(slot, true), 0,
     'with curtailment throttling is free → floor at 0');
-  assert.strictEqual(disposalValue({ price: 0.20, exportPrice: 0.05 }, 'asymmetric_2027', 1.0, true), 0.05,
+  assert.strictEqual(disposalValue({ price: 0.20, exportPrice: 0.05 }, true), 0.05,
     'no-op above zero');
-  assert.strictEqual(disposalValue(slot, 'saldering', 1.0, true), PRICE,
-    'saldering untouched: export offsets import 1:1');
 });
 
 // ── Section 2: runtime PV OVERSCHOT gate (_computePvFlags → _pvStoreWins) ─────

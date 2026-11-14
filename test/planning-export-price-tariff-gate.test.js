@@ -11,9 +11,10 @@
 // ~11:08Z: user reverted tariff_model to saldering, chart still showed the old
 // asymmetric export price).
 //
-// Contract: buildPlanningSchedule() must null out exportPrice for display
-// unless tariff_model === 'asymmetric_2027', mirroring tariff-manager.js's own
-// currentExportPrice (null under saldering).
+// Contract (until 1-1-2027 releases): buildPlanningSchedule() nulled exportPrice
+// for display unless tariff_model === 'asymmetric_2027'. tariff_model is gone
+// since net metering ends 1-1-2027; the DP's per-slot exportPrice now always
+// passes through.
 
 const assert = require('assert');
 const PolicyEngine = require('../lib/policy-engine');
@@ -48,8 +49,8 @@ const BASE_SETTINGS = {
 const CAP_KWH  = 5.376;
 const CHARGE_W = 1600;
 
-function makeEngine(tariffModel) {
-  return new PolicyEngine(homey, { ...BASE_SETTINGS, tariff_model: tariffModel });
+function makeEngine() {
+  return new PolicyEngine(homey, { ...BASE_SETTINGS });
 }
 
 function makeSlots() {
@@ -65,27 +66,16 @@ function makeSlots() {
   }));
 }
 
-console.log('\nPlanning schedule — exportPrice display gated by tariff_model\n');
+console.log('\nPlanning schedule — exportPrice display\n');
 
-test('saldering: displayed exportPrice is null even though slot.exportPrice is set', () => {
-  const engine = makeEngine('saldering');
-  const slots = makeSlots();
-  const pvForecast = slots.map(s => ({ timestamp: s.timestamp, pvPowerW: CHARGE_W }));
-  const schedule = engine.buildPlanningSchedule(slots, pvForecast, null, CHARGE_W, 0.175, CAP_KWH);
-  schedule.forEach((s, i) => {
-    assert.strictEqual(s.exportPrice, null,
-      `slot ${i}: saldering must not display an asymmetric export price, got ${s.exportPrice}`);
-  });
-});
-
-test('asymmetric_2027: displayed exportPrice passes through the DP value unchanged', () => {
-  const engine = makeEngine('asymmetric_2027');
+test('displayed exportPrice passes through the DP value unchanged', () => {
+  const engine = makeEngine();
   const slots = makeSlots();
   const pvForecast = slots.map(s => ({ timestamp: s.timestamp, pvPowerW: CHARGE_W }));
   const schedule = engine.buildPlanningSchedule(slots, pvForecast, null, CHARGE_W, 0.175, CAP_KWH);
   schedule.forEach((s, i) => {
     assert.strictEqual(s.exportPrice, -0.05,
-      `slot ${i}: asymmetric_2027 must still display the per-slot export price, got ${s.exportPrice}`);
+      `slot ${i}: must display the per-slot export price, got ${s.exportPrice}`);
   });
 });
 

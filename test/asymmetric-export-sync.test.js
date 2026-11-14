@@ -6,14 +6,13 @@
  * (OptimizationEngine._exportValue), so under tariff_model:'asymmetric_2027'
  * they store PV whenever the DP does — no DP==chart==uitleg divergence.
  *
- * Single source of truth: lib/price-formulas.js exportValue(). Under saldering
- * (default) it returns the retail price → every path stays bit-identical to old.
+ * Single source of truth: lib/price-formulas.js exportValue(). Saldering (export
+ * at the retail price) ended 1-1-2027 and is no longer a mode.
  *
  * Scenario mirrors the chunk-2 flip: a pvStrong preserve slot with retail price
  * 0.20, export price 0.05, and a store value 0.135 (evening peak 0.15 × RTE 0.9)
  * strictly between them:
- *   saldering  → exportValue 0.20 > store 0.135 → EXPORT (standby, export_wins)
- *   asymmetric → exportValue 0.05 < store 0.135 → STORE  (zero_charge_only)
+ *   exportValue 0.05 < store 0.135 → STORE  (zero_charge_only)
  */
 
 const assert = require('assert');
@@ -26,18 +25,14 @@ const homey = { log() {} };
 {
   const slot = { price: 0.20, exportPrice: 0.05 };
 
-  // saldering: export offsets import 1:1 → retail price, exportPrice ignored.
-  assert.strictEqual(exportValue(slot, 'saldering'), 0.20, 'saldering must return retail price');
-  assert.strictEqual(exportValue(slot, undefined), 0.20, 'default (no model) behaves as saldering');
+  // Per-slot export price (saldering, which returned the retail price, ended 1-1-2027).
+  assert.strictEqual(exportValue(slot), 0.05, 'must return exportPrice');
 
-  // asymmetric_2027: per-slot export price.
-  assert.strictEqual(exportValue(slot, 'asymmetric_2027'), 0.05, 'asymmetric must return exportPrice');
-
-  // asymmetric fallback: no exportPrice field → legacy scalar ratio × price.
-  assert.ok(Math.abs(exportValue({ price: 0.20 }, 'asymmetric_2027', 0.5) - 0.10) < 1e-9,
-    'asymmetric falls back to price × ratio when exportPrice absent');
-  assert.strictEqual(exportValue({ price: 0.20 }, 'asymmetric_2027'), 0.20,
-    'asymmetric ratio defaults to 1.0 when omitted');
+  // No exportPrice field (fixed tariff) → the import price.
+  assert.strictEqual(exportValue({ price: 0.20 }), 0.20,
+    'falls back to the import price when exportPrice is absent');
+  assert.strictEqual(exportValue({ price: 0.20, exportPrice: null }), 0.20,
+    'null exportPrice falls back too');
 
   console.log('Section 1 (exportValue single source of truth): PASSED');
 }
@@ -66,10 +61,10 @@ const flipCtx = {
 
 {
   // DP chose preserve with export already priced, and its plan stores the PV → chart stores, like the runtime.
-  const eng = new PolicyEngine(homey, { ...baseSettings, tariff_model: 'saldering' });
+  const eng = new PolicyEngine(homey, { ...baseSettings });
   const { hwMode, reason } = eng._mapActionToHwModeForPlanning('preserve', { ...flipCtx, pvStoredByDp: true });
   assert.strictEqual(hwMode, 'zero_charge_only', `DP preserve must be followed, got ${hwMode} (${reason})`);
-  console.log('Section 2a (saldering: chart follows DP preserve): PASSED');
+  console.log('Section 2a (chart follows DP preserve): PASSED');
 }
 
 {
@@ -78,16 +73,6 @@ const flipCtx = {
   assert.strictEqual(hwMode, 'zero_charge_only', `asymmetric should store PV (zero_charge_only), got ${hwMode} (${reason})`);
   assert.ok(!reason.includes('export_wins'), `asymmetric reason must not be export_wins, got ${reason}`);
   console.log('Section 2b (asymmetric mapper stores PV — the flip): PASSED');
-}
-
-// ── Section 3: no regression — saldering ignores exportPrice ──────────────────
-{
-  const eng = new PolicyEngine(homey, { ...baseSettings, tariff_model: 'saldering' });
-  const withField    = eng._mapActionToHwModeForPlanning('preserve', { ...flipCtx });
-  const withoutField = eng._mapActionToHwModeForPlanning('preserve', { ...flipCtx, exportPrice: null });
-  assert.strictEqual(withField.hwMode, withoutField.hwMode,
-    'saldering hwMode must be identical whether or not exportPrice is present');
-  console.log('Section 3 (saldering ignores exportPrice field): PASSED');
 }
 
 // ── Section 4: economic-dominance invariant (asymmetric) ──────────────────────

@@ -189,36 +189,6 @@ test('chart: store wins but battery full → standby', () => {
     `at max_soc there is nothing to bank, got '${hwMode}'`);
 });
 
-// ─── Saldering must be bit-identical to the pre-fix behaviour ─────────────────
-// The user still runs saldering in 2026 and switches asymmetric_2027 on only to test.
-// Under saldering export credits the retail price, so _pvStoreWins can be true on a far
-// peak (store €0.230 > price €0.192) — without the tariff gate this branch would charge
-// where the old code idled.
-
-const SALDERING = { ...SETTINGS, tariff_model: 'saldering' };
-
-test('saldering runtime: store wins → standby (unchanged)', () => {
-  const eng = new PolicyEngine({ log() {} }, SALDERING);
-  const mode = eng._mapPolicyToHwMode('standby', runtimeCtx(true));
-  assert.strictEqual(mode, 'standby',
-    `saldering must keep the pre-fix behaviour, got '${mode}'`);
-});
-
-test('saldering chart: store wins → standby (unchanged)', () => {
-  const eng = new PolicyEngine({ log() {} }, SALDERING);
-  const { hwMode } = eng._mapActionToHwModeForPlanning('standby', planningArgs(0.230));
-  assert.strictEqual(hwMode, 'standby',
-    `saldering chart must keep the pre-fix behaviour, got '${hwMode}'`);
-});
-
-test('saldering: no tariff_model set defaults to saldering → standby', () => {
-  const noModel = { ...SETTINGS };
-  delete noModel.tariff_model;
-  const eng = new PolicyEngine({ log() {} }, noModel);
-  assert.strictEqual(eng._mapPolicyToHwMode('standby', runtimeCtx(true)), 'standby',
-    'missing tariff_model must not enable the asymmetric branch');
-});
-
 // ─── Runtime and chart must agree on the same slot ────────────────────────────
 
 test('sync: runtime and chart return the same mode on the live 13:02Z slot', () => {

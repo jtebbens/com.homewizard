@@ -3699,7 +3699,6 @@
                  }`
               : extraBatt > 0
                 ? `${extraLine(Homey.__('settings.tariff_now_label'), s.yearly, currentScenario.yearly)}
-                   ${extraLine(Homey.__('settings.tariff_2027_label'), s.yearly2027, currentScenario.yearly2027)}
                    <div style="font-size:10px;color:var(--dim);margin-top:6px;">${Homey.__('settings.rough_indication_note')} · ${estimateNote}</div>`
                 : `<div style="font-size:11px;color:var(--dim);">${Homey.__('settings.smaller_setup_label')}</div>`
             }

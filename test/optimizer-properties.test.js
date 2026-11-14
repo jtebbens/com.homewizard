@@ -4135,9 +4135,9 @@ const inv53Arb = fc.tuple(
 const inv53 = ([rte, capacityKwh, hourly, maxChargeW, consW, currentSoc]) => {
   const settings = {
     battery_efficiency: rte, min_soc: 0, max_soc: 100, cycle_cost_per_kwh: 0.05,
-    tariff_model: 'asymmetric_2027', export_price_ratio: 0.5,
   };
-  const prices = makePriceSlots(hourly, 1);
+  // Export at half the import price, carried per slot (the engine has no ratio setting).
+  const prices = makePriceSlots(hourly, 1).map(s => ({ ...s, exportPrice: s.price * 0.5 }));
   // Alternate PV-strong and PV-free hours so both the gate and a peak between them can arise.
   const pvW = hourly.map((_, h) => (h % 2 === 0 ? consW + maxChargeW + 500 : 0));
   const eng = runCompute(settings, {
@@ -4152,7 +4152,7 @@ const inv53 = ([rte, capacityKwh, hourly, maxChargeW, consW, currentSoc]) => {
   const slots = eng._schedule.slots;
   const N = slots.length;
   const pvStrongCoverage = 400 / maxChargeW;
-  const exp = (t) => exportValue(prices[t], settings.tariff_model, 0.5);
+  const exp = (t) => exportValue(prices[t]);
 
   for (let t = 0; t < N; t++) {
     if (!slots[t].cheaperPvAhead) continue;

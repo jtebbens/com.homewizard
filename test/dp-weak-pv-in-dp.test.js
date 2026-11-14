@@ -18,9 +18,9 @@
 // assert on actionSrc, not only on the action: an overlay reaching the same answer is still the
 // wrong layer deciding.
 //
-// Saldering cannot express this question — export value equals the slot price there, so storing
-// PV and buying grid win or lose together. The scenarios below use asymmetric_2027 with an
-// export ratio, where the two come apart.
+// Without a separate export price the export value equals the slot price, so storing PV and
+// buying grid win or lose together. The scenarios below give each slot an exportPrice of
+// price × export ratio, where the two come apart.
 
 const assert = require('assert');
 const OE = require('../lib/optimization-engine');
@@ -58,8 +58,6 @@ function runEngine({ weakPvInDp, exportRatio, shadow = false, pvW = PV_W }) {
     min_soc: 0,
     max_soc: 100,
     cycle_cost_per_kwh: CYCLE,
-    tariff_model: 'asymmetric_2027',
-    export_price_ratio: exportRatio,
   };
   if (weakPvInDp != null) settings.dp_weak_pv_in_dp = weakPvInDp;
   if (shadow) settings.dp_weak_pv_shadow = true;
@@ -67,7 +65,7 @@ function runEngine({ weakPvInDp, exportRatio, shadow = false, pvW = PV_W }) {
   // Fixed base: the identity test below compares serialised plans, so the clock must not move.
   const base = Date.parse('2026-06-15T10:00:00.000Z');
   const prices = PRICES.map((price, h) => ({
-    timestamp: new Date(base + h * 3600e3).toISOString(), price,
+    timestamp: new Date(base + h * 3600e3).toISOString(), price, exportPrice: price * exportRatio,
   }));
   const pvF = prices.map((p, h) => ({ timestamp: p.timestamp, pvPowerW: pvW[h] }));
   const cons = prices.map(() => CONS_W);

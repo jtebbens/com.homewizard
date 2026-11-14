@@ -85,7 +85,7 @@ NEW in v3.13.14: Intelligent battery management system that:
 
 ### New: Ready for the End of Net Metering (2027)
 
-* **The export pricing model switches itself on 1 January 2027.** Net metering (saldering) ends in the Netherlands on that date; from the first planner run after midnight the app moves "Export Pricing Model" from "Net metering" to "Asymmetric", so storing solar power is weighed against the real feed-in price.
+* **The planner now always prices exported solar at its own feed-in price.** Net metering (saldering) ends in the Netherlands on 1 January 2027, so the "Export Pricing Model" setting is gone: storing solar power is always weighed against the real per-quarter feed-in price instead of the purchase price. Fixed-price contracts without a separate feed-in price keep valuing export at the purchase price. The "Expand your battery" estimate shows one yearly value instead of a "now" and an "after 2027" line.
 * **New setting "Energy Supplier"** (dynamic prices): pick Zonneplan, Tibber, ANWB Energie or Frank Energie and the app uses that supplier's import markup, the energy tax of the current year and its feed-in terms after 2027. "Custom values" (the default) keeps using your own three fields, so nothing changes unless you pick a supplier.
 
 ### Fixed: Prices Keep Coming From Power by the Hour v9

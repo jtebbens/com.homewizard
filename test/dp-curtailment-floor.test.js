@@ -40,9 +40,9 @@ const baseSettings = {
   battery_efficiency: 0.9, min_soc: 0, max_soc: 95, cycle_cost_per_kwh: 0.075,
 };
 
-function runSlots({ model = 'asymmetric_2027', curtailment = false, exportAtDecision }) {
+function runSlots({ curtailment = false, exportAtDecision }) {
   const eng = new OptimizationEngine({
-    ...baseSettings, tariff_model: model, pv_curtailment_enabled: curtailment,
+    ...baseSettings, pv_curtailment_enabled: curtailment,
   });
   eng.compute(makePrices(exportAtDecision), 40, 5.0, 800, 800, pvForecast,
     null, [300, 300, 300, 300, 300, 300], 0, 1.0, 0, 0, 1.0, 1.0, false, 0);
@@ -83,17 +83,6 @@ const socPath = slots => slots.map(s => Math.round(s.socProjected * 100) / 100);
   assert.deepStrictEqual(socPath(on), socPath(off),
     'with every export value >= 0 the floor must not change the SoC path');
   console.log('Test C (no-op above zero): PASSED');
-}
-
-// ── Test D: saldering is untouched — export equals the retail import price there ──
-{
-  const off = runSlots({ model: 'saldering', curtailment: false, exportAtDecision: -0.30 });
-  const on  = runSlots({ model: 'saldering', curtailment: true,  exportAtDecision: -0.30 });
-  assert.deepStrictEqual(actions(on), actions(off),
-    'saldering plan must be identical with and without the curtailment flag');
-  assert.deepStrictEqual(socPath(on), socPath(off),
-    'saldering SoC path must be identical with and without the curtailment flag');
-  console.log('Test D (saldering unaffected): PASSED');
 }
 
 console.log('\nAll curtailment-floor tests passed.');
