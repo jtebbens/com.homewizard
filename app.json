@@ -7587,12 +7587,14 @@
         "meter_power.consumed.t1",
         "meter_power.produced.t1",
         "meter_power.consumed.t2",
-        "meter_power.produced.t2"
+        "meter_power.produced.t2",
+        "meter_power.consumed",
+        "meter_power.returned"
       ],
       "energy": {
         "cumulative": true,
-        "cumulativeImportedCapability": "meter_power.used",
-        "cumulativeExportedCapability": "meter_power.s1"
+        "cumulativeImportedCapability": "meter_power.consumed",
+        "cumulativeExportedCapability": "meter_power.returned"
       },
       "capabilitiesOptions": {
         "meter_power.used": {
@@ -7744,6 +7746,22 @@
           "title": {
             "en": "Meter reading produced normal",
             "nl": "Stand terug levering normaal"
+          },
+          "insights": true
+        },
+        "meter_power.consumed": {
+          "decimals": 3,
+          "title": {
+            "en": "Sum Consumed",
+            "nl": "Som gebruik"
+          },
+          "insights": true
+        },
+        "meter_power.returned": {
+          "decimals": 3,
+          "title": {
+            "en": "Sum returned",
+            "nl": "Som teruglevering"
           },
           "insights": true
         },

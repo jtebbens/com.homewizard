@@ -11,6 +11,13 @@ class HomeWizardEnergylink extends Homey.Device {
 
     this.homey.app.bumpDeviceCount?.('energylink');
 
+    // Real P1 totals (T1+T2) feed the Homey Energy cumulative meters; existing devices lack them
+    for (const cap of ['meter_power.consumed', 'meter_power.returned']) {
+      if (!this.hasCapability(cap)) {
+        await this.addCapability(cap).catch(this.error);
+      }
+    }
+
     this.startPolling();
 
     // Flow triggers
@@ -265,6 +272,9 @@ class HomeWizardEnergylink extends Homey.Device {
       this.setCapabilityValue('meter_gas.reading', gas).catch(this.error);
       this.setCapabilityValue('meter_gas', gas).catch(this.error);
       this.setCapabilityValue('meter_power', aggregated).catch(this.error);
+      // Totals for Homey Energy; legacy firmware can report T2 consumed negative (like produced)
+      this.setCapabilityValue('meter_power.consumed', cons_t1 + Math.abs(cons_t2)).catch(this.error);
+      this.setCapabilityValue('meter_power.returned', prod_t1 + prod_t2).catch(this.error);
       this.setCapabilityValue('meter_power.consumed.t1', cons_t1).catch(this.error);
       this.setCapabilityValue('meter_power.produced.t1', prod_t1).catch(this.error);
       this.setCapabilityValue('meter_power.consumed.t2', cons_t2).catch(this.error);
