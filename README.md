@@ -75,6 +75,10 @@ NEW in v3.13.14: Intelligent battery management system that:
 
 ## 📝 Latest Updates (v3.15.63–v3.20.2)
 
+### New: Thermo-/Hygrometer (Cloud)
+
+* **Support for the HomeWizard Thermo-/Hygrometer.** Add it with your HomeWizard account (cloud connection); temperature and humidity show up as soon as the device reports them. The sensor sends its data in batches (about once an hour), so values update at that pace. The battery level is not shown yet. Based on the work of Sven (PR #128), adapted to the current HomeWizard cloud and tested on one device.
+
 ### Battery Policy: Planner Fixes (v3.20.0)
 
 * **The battery no longer stores solar power when exporting it pays more.** On a planned discharge slot with 600 W or more of solar surplus, the battery banked the surplus without checking the export price, even when the planner had already decided that selling was worth more. It now follows that decision.
