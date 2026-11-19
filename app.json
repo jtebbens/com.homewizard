@@ -4,7 +4,7 @@
   "name": {
     "en": "HomeWizard"
   },
-  "version": "3.20.5",
+  "version": "3.21.0",
   "platforms": [
     "local"
   ],
@@ -6531,6 +6531,135 @@
     },
     {
       "name": {
+        "en": "Energy Socket (APIv2)",
+        "nl": "Energy Socket (APIv2)"
+      },
+      "images": {
+        "large": "drivers/energy_socket_v2/assets/images/large.png",
+        "small": "drivers/energy_socket_v2/assets/images/small.png"
+      },
+      "class": "socket",
+      "discovery": "energy_socket_v2",
+      "platforms": [
+        "local"
+      ],
+      "capabilities": [
+        "onoff",
+        "dim",
+        "locked",
+        "identify",
+        "measure_power",
+        "meter_power",
+        "meter_power.import",
+        "meter_power.export",
+        "measure_voltage",
+        "measure_current",
+        "rssi"
+      ],
+      "capabilitiesOptions": {
+        "dim": {
+          "title": {
+            "en": "LED brightness",
+            "nl": "LED helderheid"
+          }
+        },
+        "measure_power": {
+          "title": {
+            "en": "Current usage",
+            "nl": "Huidig vermogen"
+          },
+          "insights": true
+        },
+        "meter_power.import": {
+          "decimals": 3,
+          "title": {
+            "en": "Total usage",
+            "nl": "Totaal gebruik"
+          }
+        },
+        "meter_power.export": {
+          "decimals": 3,
+          "title": {
+            "en": "Total deliver",
+            "nl": "Totaal teruglevering"
+          }
+        },
+        "meter_power": {
+          "decimals": 3,
+          "title": {
+            "en": "Total usage KWh",
+            "nl": "Totaal verbruik KWh"
+          },
+          "insights": true
+        },
+        "measure_voltage": {
+          "title": {
+            "en": "Current Voltage",
+            "nl": "Huidig Voltage"
+          },
+          "insights": true
+        },
+        "measure_current": {
+          "title": {
+            "en": "Current Amp",
+            "nl": "Huidig Amp"
+          },
+          "insights": true
+        }
+      },
+      "energy": {
+        "cumulative": true,
+        "cumulativeImportedCapability": "meter_power.import",
+        "cumulativeExportedCapability": "meter_power.export"
+      },
+      "pair": [
+        {
+          "id": "list_devices",
+          "template": "list_devices",
+          "navigation": {
+            "next": "authorize"
+          },
+          "options": {
+            "singular": true
+          }
+        },
+        {
+          "id": "authorize",
+          "navigation": {
+            "prev": "list_devices"
+          }
+        }
+      ],
+      "id": "energy_socket_v2",
+      "settings": [
+        {
+          "id": "polling_interval",
+          "type": "number",
+          "label": {
+            "en": "Polling interval",
+            "nl": "Interval"
+          },
+          "value": 10,
+          "min": 2,
+          "unit": {
+            "en": "s"
+          }
+        },
+        {
+          "id": "cloud",
+          "type": "number",
+          "label": {
+            "en": "Cloud connection 1=on 0=off",
+            "nl": "Cloud verbinding 1=actief 0=uit"
+          },
+          "value": 1,
+          "min": 0,
+          "max": 1
+        }
+      ]
+    },
+    {
+      "name": {
         "en": "P1 Meter (apiv2)",
         "de": "P1 Zähler (apiv2)",
         "da": "P1 Måler (apiv2)",
@@ -10877,6 +11006,32 @@
       "type": "mdns-sd",
       "mdns-sd": {
         "name": "hwenergy",
+        "protocol": "tcp"
+      },
+      "id": "{{txt.serial}}",
+      "conditions": [
+        [
+          {
+            "field": "host",
+            "match": {
+              "type": "regex",
+              "value": "^energysocket-"
+            }
+          },
+          {
+            "field": "txt.product_type",
+            "match": {
+              "type": "string",
+              "value": "HWE-SKT"
+            }
+          }
+        ]
+      ]
+    },
+    "energy_socket_v2": {
+      "type": "mdns-sd",
+      "mdns-sd": {
+        "name": "homewizard",
         "protocol": "tcp"
       },
       "id": "{{txt.serial}}",

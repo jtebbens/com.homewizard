@@ -1669,5 +1669,8 @@
   },
   "3.20.5": {
     "en": "Energy (apiv1) gasmeter fix for actual usage (bugfix)"
+  },
+  "3.21.0": {
+    "en": "Energylink user request"
   }
 }
