@@ -13,7 +13,8 @@
  * The estimate reached the verdict through the DP's reachPrice / suffix max (slot pvStoreValue),
  * which the runtime takes over on a preserve slot.
  *
- * Decision (user 2026-09-30): the store-vs-export question counts published prices only.
+ * REVERSED 2026-11-20 (user, post-saldering): estimates count again — see knownPrice in
+ * price-formulas.js and the 20-11 case below. Decision 2026-09-30 was: published prices only.
  * The DP's own valuation and the grid charge ceiling keep the estimates (they exist to stop the
  * morning horizon from truncating — project_price_forecast_fill_0909).
  */
@@ -114,17 +115,16 @@ function runRuntime({ flagEstimated, slotMeta }) {
 
 console.log('dp-store-known-prices');
 
-test('DP: store value is priced at the published peak, not the estimated one', () => {
+test('DP: estimated peak counts in the store value (reversed 2026-11-20)', () => {
   const s0 = runEngine({ flagEstimated: true })[0];
-  assert.ok(Math.abs(s0.pvStoreValue - KNOWN_VALUE) < 1e-6,
-    `expected €${KNOWN_VALUE.toFixed(4)} (peak €${KNOWN_PEAK}), got €${s0.pvStoreValue.toFixed(4)}`);
+  assert.ok(Math.abs(s0.pvStoreValue - EST_VALUE) < 1e-6,
+    `expected €${EST_VALUE.toFixed(4)} (peak €${EST_PEAK}), got €${s0.pvStoreValue.toFixed(4)}`);
 });
 
-test('runtime on the DP meta (live shape): export €0.362 beats store €0.253 → standby', () => {
+test('runtime on the DP meta: store €0.371 beats export €0.362', () => {
   const s0 = runEngine({ flagEstimated: true })[0];
-  const { flags, mode } = runRuntime({ flagEstimated: true, slotMeta: { ...s0, action: 'preserve' } });
-  assert.strictEqual(flags._pvStoreWins, false, `_pvStoreWins=${flags._pvStoreWins}, store=${flags._pvStoreValue}`);
-  assert.strictEqual(mode, 'standby', `got '${mode}'`);
+  const { flags } = runRuntime({ flagEstimated: true, slotMeta: { ...s0, action: 'preserve' } });
+  assert.strictEqual(flags._pvStoreWins, true, `_pvStoreWins=${flags._pvStoreWins}, store=${flags._pvStoreValue}`);
 });
 
 test('control: the same peak published (no estimate) still stores — €0.371 > €0.362', () => {
@@ -136,12 +136,38 @@ test('control: the same peak published (no estimate) still stores — €0.371 >
   assert.strictEqual(mode, 'zero_charge_only', `got '${mode}'`);
 });
 
-test('runtime fallback without DP meta ignores estimated slots too', () => {
-  const { flags, mode } = runRuntime({ flagEstimated: true, slotMeta: null });
-  assert.ok(Math.abs(flags._pvStoreValue - KNOWN_VALUE) < 1e-6,
-    `expected €${KNOWN_VALUE.toFixed(4)}, got ${flags._pvStoreValue}`);
-  assert.strictEqual(mode, 'standby', `got '${mode}'`);
+test('runtime fallback without DP meta counts estimated slots too', () => {
+  const { flags } = runRuntime({ flagEstimated: true, slotMeta: null });
+  assert.ok(Math.abs(flags._pvStoreValue - EST_VALUE) < 1e-6,
+    `expected €${EST_VALUE.toFixed(4)}, got ${flags._pvStoreValue}`);
 });
+
+// ── Live 2026-11-20 11:30 CET, post-saldering: all of tomorrow estimated (auction not out yet).
+// Every PV slot read store €0.000 ≤ export €0.22-0.27 → export_wins, though the estimated evening
+// import was €0.443 (store ≈ €0.324). knownPrice now counts the estimate.
+function run1120() {
+  const oe = new OE({
+    battery_efficiency: 0.7317, min_soc: 0, max_soc: 100, cycle_cost_per_kwh: 0,
+  });
+  const base = new Date('2026-11-21T08:00:00.000Z').getTime();
+  // 12 hourly slots: 09-15 local PV, evening peak 18-19 local. All estimated.
+  const imp = [0.385, 0.356, 0.353, 0.358, 0.373, 0.372, 0.361, 0.384, 0.415, 0.443, 0.430, 0.400];
+  const exp = [0.253, 0.227, 0.223, 0.229, 0.242, 0.241, 0.231, 0.252, 0.278, 0.300, 0.290, 0.265];
+  const pvW = [437, 900, 1000, 810, 665, 595, 389, 100, 0, 0, 0, 0];
+  const prices = imp.map((price, h) => ({
+    timestamp: new Date(base + h * 3600e3).toISOString(), price, exportPrice: exp[h], estimated: true,
+  }));
+  const pvF = prices.map((p, h) => ({ timestamp: p.timestamp, pvPowerW: pvW[h] }));
+  oe.compute(prices, 0, 5.376, 1600, 800, pvF, 0.7317, prices.map(() => 250), 0.22, 1.0, 0, 0, 1.0, 1.0, false, 0);
+  return { slots: oe._schedule.slots };
+}
+
+
+test("20-11: tomorrow's PV is stored for the estimated €0.443 evening, not exported", () => {
+  const { slots } = run1120();
+  assert.ok(slots[7].socProjected > 0, `SoC after PV block ${slots.map(s => s.socProjected)}`);
+});
+
 
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

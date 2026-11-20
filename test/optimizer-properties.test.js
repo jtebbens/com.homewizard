@@ -5142,18 +5142,17 @@ if (inv70Probed === 0) {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// INVARIANT 71 — the PV store value never leans on an estimated price
+// INVARIANT 71 — the PV store value is bounded by the dearest price ahead, estimates included
 //
-// price_forecast_fill pads the table with estimated slots; the store-vs-export verdict counts
-// published prices only (knownPrice, price-formulas.js). So on every slot the DP's pvStoreValue
-// is bounded by storing against the highest PUBLISHED price still ahead — whatever the estimated
-// tail holds. Live 2026-09-30 06:30Z: an estimated €0.609 two days out priced storing at €0.371
-// against an export of €0.362; the published peak (€0.448) was worth €0.253.
-// Probed where the estimated tail is dearer than every published price ahead — the region where
-// leaning on the estimate would lift the value.
+// price_forecast_fill pads the table with estimated slots. Until 2026-11-20 the store-vs-export
+// verdict counted published prices only; post-saldering that read every PV slot of tomorrow as
+// worth €0 stored before ~13:00 (live 20-11: 34 slots export_wins against an estimated €0.443
+// evening), so estimates count again (knownPrice, price-formulas.js). The bound that stays: on
+// every slot pvStoreValue never exceeds storing against the highest price still ahead, published
+// or estimated. Probed where the estimated tail is dearer than every published price ahead.
 // ─────────────────────────────────────────────────────────────────────────────
 
-log('## Invariant 71 — pv-store-value-counts-published-prices-only\n');
+log('## Invariant 71 — pv-store-value-bounded-by-max-price-ahead\n');
 
 let inv71Probed = 0;
 
@@ -5191,12 +5190,13 @@ const inv71 = ([settings, known, est, pvW, currentSoc, capacityKwh]) => {
     if (typeof slots[t].pvStoreValue !== 'number') continue;
     const knownAhead = Math.max(0, ...known.slice(t + 1));
     if (estMax > knownAhead) inv71Probed++;
-    const bound = storeValue(knownAhead, settings.battery_efficiency, settings.cycle_cost_per_kwh);
+    const allAhead = Math.max(0, ...values.slice(t + 1));
+    const bound = storeValue(allAhead, settings.battery_efficiency, settings.cycle_cost_per_kwh);
     if (slots[t].pvStoreValue > bound + 1e-9) return false;
   }
   return true;
 };
-testInvariant('71:pv-store-value-counts-published-prices-only', inv71Arb, inv71);
+testInvariant('71:pv-store-value-bounded-by-max-price-ahead', inv71Arb, inv71);
 log(`Invariant 71 probed ${inv71Probed} slots with a dearer estimated tail ahead.\n`);
 if (inv71Probed === 0) {
   console.error('   ⚠ invariant 71 never reached its region — the assertion was vacuous');
