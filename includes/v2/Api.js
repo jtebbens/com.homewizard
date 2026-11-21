@@ -147,6 +147,20 @@ module.exports = (function () {
     });
   };
 
+  // -------------------------
+  // SYSTEM PUT (Energy Socket: power_on, switch_lock, status_led_brightness_pct, ...)
+  // -------------------------
+  api.setSystem = async function (url, token, body) {
+    return fetchJSON(`${url}/api/system`, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body)
+    });
+  };
+
   // GET LED BRIGHTNESS
 api.getLedBrightness = async function (url, token) {
   const data = await fetchJSON(`${url}/api/system`, {

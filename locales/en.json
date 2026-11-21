@@ -259,6 +259,9 @@
     },
     "SDM630_v2": {
       "authorize_instruction": "Press the button on the KWH Meter to complete the pairing"
+    },
+    "energy_socket_v2": {
+      "authorize_instruction": "Press the button on the Energy Socket to complete the pairing"
     }        
   },
   "repair": {

@@ -253,6 +253,9 @@
     },
     "plugin_battery": {
       "authorize_instruction": "Druk op de knop van de plugin batterij om de koppeling te voltooien"
+    },
+    "energy_socket_v2": {
+      "authorize_instruction": "Druk op de knop van de Energy Socket om de koppeling te voltooien"
     }
   },
   "repair": {

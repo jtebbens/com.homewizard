@@ -50,16 +50,28 @@ to third-party services to provide their functionality:
   receives full-precision coordinates; the others receive coarser data (rounded coordinates,
   a nearby weather station ID, or a user-owned site ID configured on the provider's own
   platform).
-* **pv.tebbens.net** - a community-run satellite/weather relay used for the satellite PV
-  overlay, coordinates rounded to ~1km before sending.
+* **pv.tebbens.net** - a relay run by the developer of this app, used for the satellite PV
+  overlay, nearby-station/upwind cloud lookups during the weather update, and day-ahead and
+  forecast electricity prices. Location requests carry coordinates rounded to 0.01° (~1 km);
+  price requests carry no location. What the relay stores:
+  * web server log: your IP address truncated to /24 (IPv4) or /48 (IPv6) and the request path
+    **without** coordinates, about 1-2 days (rotated daily);
+  * service log: requests with coordinates rounded to 0.01° but **without** IP address, 7 days;
+  * a list of locations (0.05° grid, ~5 km) that requested satellite data, kept until 30 days
+    after the last request and used only to fetch satellite data for them.
+
+  No device IDs, accounts or energy readings are stored. For questions or a deletion request,
+  open an issue at https://github.com/jtebbens/com.homewizard/issues.
 * **quickchart.io** - renders the planning chart image shown on the device tile.
 
 These calls only happen for the specific features that use them (e.g. Solcast and KNMI only if
 you configure an API key). No device IDs, energy readings, or account data are sent - only
 location and, inherent to any HTTP request, your IP address. Review each provider's own privacy
 policy if this matters to you. To opt out, leave the corresponding setting disabled/empty in the
-Battery Policy device settings (e.g. no Solcast/KNMI API key, satellite overlay off) - this stops
-that provider's calls entirely.
+Battery Policy device settings (e.g. no Solcast/KNMI API key) - this stops that provider's calls
+entirely. Exception: setting the satellite overlay to Off stops the satellite requests to
+pv.tebbens.net, but the upwind cloud lookups of the weather update and the price requests keep
+using it while the Battery Policy device is active.
 
 ## 📊 Battery Policy Manager
 

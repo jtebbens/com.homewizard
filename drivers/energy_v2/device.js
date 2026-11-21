@@ -1189,7 +1189,7 @@ async setBatteryGroupMode(targetMode) {
   const now = Date.now();
   if (now - this._lastBatteryModeChange < this._batteryModeChangeCooldown) {
     this.log('⏸️ setBatteryGroupMode throttled - cooldown active');
-    return true; // Return success, don't spam the device
+    return false; // Not sent: caller must not record it as applied; policy retries next run
   }
   this._lastBatteryModeChange = now;
   this._cacheSet('last_commanded_mode', targetMode);

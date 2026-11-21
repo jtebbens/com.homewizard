@@ -2629,6 +2629,11 @@ if (debug) this.log(
   }
 
   async _runPolicyCheck({ skipEnabledCheck = false } = {}) {
+    // A flow card can fire while onInit is still awaiting (components not built yet).
+    if (!this.weatherForecaster) {
+      this.log('Policy check skipped — device init not finished');
+      return;
+    }
     if (this._policyCheckRunning) {
       this.log('Policy check already in progress, skipping concurrent call');
       return;
@@ -5946,6 +5951,11 @@ if (debug) this.log(
     const EV_RESTART_DEBOUNCE_MS = 60 * 1000;
     if (active && this._evStoppedAt && Date.now() - this._evStoppedAt < EV_RESTART_DEBOUNCE_MS) {
       this.log('[EV] Started ignored — within 60s of Stopped (charger status flap)');
+      return;
+    }
+    // A flow that re-fires Stopped every few seconds would otherwise run a full DP each time.
+    if (!active && this._evStoppedAt) {
+      this.log('[EV] Stopped ignored — already stopped');
       return;
     }
     this._evStoppedAt = active ? 0 : Date.now();
